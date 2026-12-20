@@ -1,0 +1,213 @@
+/*
+ * 模板 7：晴空灰顶栏居中线风（sky-banner）
+ * 特点：顶部浅灰蓝通栏衬底、大号姓名 + 晴空蓝意向 + 右侧圆形照片，
+ * 模块标题采用「左细线 — 晴空蓝标题 — 右细线」居中分节。
+ */
+
+.repocv-doc[data-template="sky-banner"] .rc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  background: #f4f7fb;
+  margin: calc(-1 * var(--rc-pad-top)) calc(-1 * var(--rc-pad-x)) calc(var(--rc-section-gap) + 2px);
+  padding: calc(var(--rc-pad-top) - 1mm) var(--rc-pad-x) 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-name-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-name {
+  font-size: calc(var(--rc-font-size) + 11.5pt);
+  font-weight: 700;
+  color: var(--rc-ink);
+  letter-spacing: 1px;
+  line-height: 1.15;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-role-badge {
+  font-size: calc(var(--rc-font-size) + 0.3pt);
+  font-weight: 600;
+  color: var(--rc-accent);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-meta-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  font-size: calc(var(--rc-font-size) - 0.6pt);
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-meta-row > span:not(:last-child)::after {
+  content: "|";
+  margin-left: 10px;
+  color: #cbd5e1;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-sec-title::before,
+.repocv-doc[data-template="sky-banner"] .rc-sec-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-sec-title > span {
+  font-size: calc(var(--rc-font-size) + 0.3pt);
+  font-weight: 700;
+  color: var(--rc-accent);
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-summary {
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: var(--rc-ink-secondary);
+  text-align: justify;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-edu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-edu-school {
+  font-weight: 700;
+  color: var(--rc-ink);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-edu-tag {
+  font-size: calc(var(--rc-font-size) - 1.3pt);
+  color: var(--rc-accent);
+  border: 1px solid var(--rc-accent-border);
+  background: var(--rc-accent-soft);
+  padding: 0 4px;
+  border-radius: 3px;
+  margin-left: 5px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-edu-major {
+  margin-left: 8px;
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-edu-detail {
+  font-size: calc(var(--rc-font-size) - 0.45pt);
+  color: var(--rc-ink-secondary);
+  margin-top: 1px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-skill-list,
+.repocv-doc[data-template="sky-banner"] .rc-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-skill-list li,
+.repocv-doc[data-template="sky-banner"] .rc-compact-list li {
+  font-size: calc(var(--rc-font-size) - 0.2pt);
+  color: var(--rc-ink-secondary);
+  padding-left: 10px;
+  position: relative;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-skill-list li::before,
+.repocv-doc[data-template="sky-banner"] .rc-compact-list li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--rc-accent);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-compact-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-title {
+  font-weight: 700;
+  color: var(--rc-ink);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-role {
+  font-size: calc(var(--rc-font-size) - 0.35pt);
+  color: var(--rc-muted);
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-link {
+  font-size: calc(var(--rc-font-size) - 1.1pt);
+  color: var(--rc-accent);
+  white-space: nowrap;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-entry-summary {
+  font-size: calc(var(--rc-font-size) - 0.3pt);
+  color: var(--rc-muted);
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-bullets li {
+  position: relative;
+  padding-left: 10px;
+  font-size: calc(var(--rc-font-size) - 0.2pt);
+  color: var(--rc-ink-secondary);
+  text-align: justify;
+}
+
+.repocv-doc[data-template="sky-banner"] .rc-bullets li::before {
+  content: "·";
+  position: absolute;
+  left: 1px;
+  font-weight: 700;
+  color: var(--rc-accent);
+}

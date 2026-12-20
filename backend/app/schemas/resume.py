@@ -13,6 +13,11 @@ TemplateId = Literal[
     "academic-latex",
     "modern-sidebar",
     "fresh-teal",
+    "coral-timeline",
+    "sky-banner",
+    "slate-icon-bar",
+    "emerald-line",
+    "navy-classic-photo",
 ]
 
 ModuleType = Literal[
@@ -33,7 +38,7 @@ ModuleType = Literal[
 
 TextAlign = Literal["left", "center", "right", "justify"]
 BulletsStyle = Literal["disc", "decimal", "none"]
-FontFamilyStyle = Literal["sans", "serif", "mono_accent"]
+FontFamilyStyle = Literal["sans", "serif", "kaiti", "mono_accent"]
 HeaderStyle = Literal["template", "bar", "left_bar", "underline", "pill"]
 PhotoShape = Literal["rect", "rounded", "circle"]
 
@@ -55,6 +60,11 @@ class ResumeBasics(BaseModel):
     email: str = ""
     location: str = ""
     status_line: str = ""
+    gender: str = ""
+    age: str = ""
+    political_status: str = ""
+    tagline: str = ""
+    extra_fields: list[ResumeLink] = Field(default_factory=list)
     links: list[ResumeLink] = Field(default_factory=list)
     photo_asset_id: str | None = None
     fact_refs: list[str] = Field(default_factory=list)

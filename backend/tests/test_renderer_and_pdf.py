@@ -11,9 +11,9 @@ from app.services.pdf_exporter import export_html_to_pdf
 from app.services.renderer import load_template_manifest, render_resume_html
 
 
-def test_all_five_templates_export_valid_vector_a4_pdf(client: TestClient, tmp_path: Path) -> None:
+def test_all_ten_templates_export_valid_vector_a4_pdf(client: TestClient, tmp_path: Path) -> None:
     templates = load_template_manifest()
-    assert len(templates) == 5
+    assert len(templates) == 10
 
     ver = client.get("/api/v1/resumes/res_one_page_ai").json()
     doc = ResumeDocument.model_validate(ver["document_json"])
@@ -147,3 +147,43 @@ def test_rich_text_new_modules_hidden_and_inline_image(client: TestClient) -> No
     assert "可见社团" in html_out
     assert "隐藏社团" not in html_out
     assert "开源阅读与跑步" in html_out
+
+
+def test_template_recognize_style_and_basics_sync(client: TestClient) -> None:
+    import io
+    from PIL import Image
+
+    # 1. 上传珊瑚红主色图片验证模板自动识别接口
+    buf = io.BytesIO()
+    img = Image.new("RGB", (400, 560), color=(255, 255, 255))
+    for y in range(20, 60):
+        for x in range(20, 380):
+            img.putpixel((x, y), (224, 90, 71))
+    img.save(buf, format="PNG")
+    rec = client.post(
+        "/api/v1/templates/recognize-style",
+        files={"file": ("coral_sample.png", buf.getvalue(), "image/png")},
+    )
+    assert rec.status_code == 200
+    body = rec.json()
+    assert body["matched_template_id"] == "coral-timeline"
+    assert body["extracted_accent_color"].startswith("#")
+    assert body["style_config"]["font_size_pt"] >= 8.2
+
+    # 2. 更新简历 basics（含性别/年龄/政治面貌）后验证 profile.basics 自动同步
+    ver = client.get("/api/v1/resumes/res_one_page_ai").json()
+    doc = ver["document_json"]
+    doc["basics"]["gender"] = "男"
+    doc["basics"]["age"] = "22岁"
+    doc["basics"]["political_status"] = "共青团员"
+    doc["basics"]["location"] = "上海"
+    upd = client.put("/api/v1/resumes/res_one_page_ai", json={"document_json": doc})
+    assert upd.status_code == 200
+
+    facts = client.get("/api/v1/facts").json()
+    profile = next((f for f in facts if f["canonical_key"] == "profile.basics"), None)
+    assert profile is not None
+    assert profile["content_json"]["gender"] == "男"
+    assert profile["content_json"]["age"] == "22岁"
+    assert profile["content_json"]["political_status"] == "共青团员"
+    assert profile["content_json"]["location"] == "上海"

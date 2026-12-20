@@ -3,7 +3,12 @@ export type TemplateId =
   | "minimal-ats"
   | "academic-latex"
   | "modern-sidebar"
-  | "fresh-teal";
+  | "fresh-teal"
+  | "coral-timeline"
+  | "sky-banner"
+  | "slate-icon-bar"
+  | "emerald-line"
+  | "navy-classic-photo";
 
 export type ModuleType =
   | "job_intent"
@@ -22,7 +27,7 @@ export type ModuleType =
 
 export type TextAlign = "left" | "center" | "right" | "justify";
 export type BulletsStyle = "disc" | "decimal" | "none";
-export type FontFamilyStyle = "sans" | "serif" | "mono_accent";
+export type FontFamilyStyle = "sans" | "serif" | "kaiti" | "mono_accent";
 export type HeaderStyle = "template" | "bar" | "left_bar" | "underline" | "pill";
 export type PhotoShape = "rect" | "rounded" | "circle";
 
@@ -39,6 +44,11 @@ export interface ResumeBasics {
   email: string;
   location: string;
   status_line: string;
+  gender?: string;
+  age?: string;
+  political_status?: string;
+  tagline?: string;
+  extra_fields?: ResumeLink[];
   links: ResumeLink[];
   photo_asset_id: string | null;
   fact_refs: string[];

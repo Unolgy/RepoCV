@@ -5,11 +5,54 @@ export const A4_HEIGHT_MM = 297;
 export const PX_PER_MM = 96 / 25.4;
 export const A4_HEIGHT_PX = A4_HEIGHT_MM * PX_PER_MM;
 
+/**
+ * 精确测量 `.rc-page` 内部真实内容高度（不受 `min-height: 297mm` 或 `transform: scale()` 干扰）。
+ * 单栏取 `.rc-main` 底边 + 下内边距；双栏取 `.rc-sidebar` 与 `.rc-main` 各自最后子元素底边的较大值。
+ */
+export function measureRealContentHeightPx(pageEl: HTMLElement): number {
+  const cs = window.getComputedStyle(pageEl);
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+
+  const sidebar = pageEl.querySelector<HTMLElement>(":scope > .rc-sidebar");
+  const main = pageEl.querySelector<HTMLElement>(":scope > .rc-main");
+
+  const measureColumnContentBottom = (col: HTMLElement): number => {
+    const colCs = window.getComputedStyle(col);
+    const colPadBottom = parseFloat(colCs.paddingBottom) || 0;
+    const children = Array.from(col.children) as HTMLElement[];
+    let maxBottom = col.offsetTop;
+    for (const ch of children) {
+      const bottom = col.offsetTop + ch.offsetTop + ch.offsetHeight;
+      if (bottom > maxBottom) maxBottom = bottom;
+    }
+    return maxBottom + colPadBottom;
+  };
+
+  if (sidebar && main) {
+    return Math.max(
+      measureColumnContentBottom(sidebar),
+      measureColumnContentBottom(main)
+    );
+  }
+
+  if (main) {
+    return main.offsetTop + main.offsetHeight + padBottom;
+  }
+
+  const children = Array.from(pageEl.children) as HTMLElement[];
+  let maxBottom = 0;
+  for (const ch of children) {
+    const bottom = ch.offsetTop + ch.offsetHeight;
+    if (bottom > maxBottom) maxBottom = bottom;
+  }
+  return maxBottom + padBottom;
+}
+
 export function calculatePageMetrics(contentHeightPx: number, targetPages = 1): PageMetrics {
   const safePx = Math.max(0, contentHeightPx);
   const contentHeightMm = Number((safePx / PX_PER_MM).toFixed(1));
-  // 容忍 2px 亚像素舍入误差，避免刚好一页时误判成 2 页
-  const pageCount = Math.max(1, Math.ceil(Math.max(1, safePx - 2) / A4_HEIGHT_PX));
+  // 容忍 4px（约 1mm）亚像素/字体舍入误差，避免刚好一页时误判成 2 页
+  const pageCount = Math.max(1, Math.ceil(Math.max(1, safePx - 4) / A4_HEIGHT_PX));
   const targetHeightMm = A4_HEIGHT_MM * targetPages;
   const fillPercent = Math.round((contentHeightMm / targetHeightMm) * 100);
   const overflowMm = Number(Math.max(0, contentHeightMm - targetHeightMm).toFixed(1));
@@ -29,51 +72,41 @@ interface PageMetricsOverlayProps {
   onMetricsChange: (metrics: PageMetrics) => void;
 }
 
+/**
+ * 纯测高与指标上报器：实时监听内容容器变化并计算真实饱满度与总页数。
+ * 多页的视觉拆分由 CanvasStage 直接渲染为多张独立 A4 纸张卡片。
+ */
 export const PageMetricsOverlay: React.FC<PageMetricsOverlayProps> = ({
   pageRef,
   targetPages,
-  pageCount,
   onMetricsChange,
 }) => {
   useEffect(() => {
     const el = pageRef.current;
     if (!el) return;
 
+    let rafId = 0;
     const measure = () => {
-      // 使用 scrollHeight 确保捕获超出 min-height 的真实内容高度
-      const rectHeight = el.getBoundingClientRect().height;
-      const scrollHeight = el.scrollHeight;
-      const measured = Math.max(rectHeight, scrollHeight);
-      onMetricsChange(calculatePageMetrics(measured, targetPages));
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const measured = measureRealContentHeightPx(el);
+        onMetricsChange(calculatePageMetrics(measured, targetPages));
+      });
     };
 
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    const main = el.querySelector(":scope > .rc-main");
+    const sidebar = el.querySelector(":scope > .rc-sidebar");
+    if (main) ro.observe(main);
+    if (sidebar) ro.observe(sidebar);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [pageRef, targetPages, onMetricsChange]);
 
-  const lines: number[] = [];
-  for (let p = 1; p < pageCount; p += 1) {
-    lines.push(p);
-  }
-  // 即使刚好 1 页，也在接近底边处绘制极淡的 A4 底界参考线
-  if (lines.length === 0) return null;
-
-  return (
-    <>
-      {lines.map((idx) => (
-        <div
-          key={idx}
-          className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
-          style={{ top: `${idx * A4_HEIGHT_MM}mm` }}
-        >
-          <div className="w-full border-t-2 border-dashed border-rose-500/80" />
-          <span className="absolute right-2 -top-5 rounded bg-rose-600 px-2 py-0.5 text-[10px] font-medium text-white shadow-sm">
-            第 {idx} 页底线（以下内容会换到下一页）
-          </span>
-        </div>
-      ))}
-    </>
-  );
+  return null;
 };

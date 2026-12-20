@@ -114,6 +114,16 @@ describe("SSOT ResumeRenderer 与分页测算", () => {
     const overflow = calculatePageMetrics(A4_HEIGHT_PX + 100, 1);
     expect(overflow.pageCount).toBe(2);
     expect(overflow.overflowMm).toBeGreaterThan(25);
+
+    // 亚像素容差：超出 2px 仍算 1 页，不误报分页线
+    const subpixel = calculatePageMetrics(A4_HEIGHT_PX + 2, 1);
+    expect(subpixel.pageCount).toBe(1);
+
+    // 真实内容占 70% 时，饱满度精确返回 70%
+    const partial = calculatePageMetrics(A4_HEIGHT_PX * 0.7, 1);
+    expect(partial.pageCount).toBe(1);
+    expect(partial.fillPercent).toBe(70);
+    expect(partial.overflowMm).toBe(0);
   });
 
   it("安全渲染富文本语法并支持清除格式与 XSS 防护", () => {

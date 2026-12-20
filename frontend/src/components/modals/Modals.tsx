@@ -21,6 +21,7 @@ import { GitIngestModal } from "../ingest/GitIngestModal";
 import { FolderIngestModal } from "../ingest/FolderIngestModal";
 import { CareerToolboxModal } from "../career/CareerToolboxModal";
 import { MarkdownGuideModal } from "./MarkdownGuideModal";
+import { TemplateGalleryModal } from "./TemplateGalleryModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -727,5 +728,6 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "folder_ingest") return <FolderIngestModal onClose={close} />;
   if (activeModal === "career_toolbox") return <CareerToolboxModal onClose={close} />;
   if (activeModal === "md_guide") return <MarkdownGuideModal onClose={close} />;
+  if (activeModal === "template_gallery") return <TemplateGalleryModal onClose={close} />;
   return null;
 };

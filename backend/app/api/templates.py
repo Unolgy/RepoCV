@@ -8,7 +8,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
@@ -16,10 +16,11 @@ from app.config import config
 from app.db.models import IngestedAsset, ResumeVersion
 from app.db.session import get_db
 from app.schemas.resume import ResumeDocument, StyleConfig
-from app.schemas.template import PdfExportResponse, TemplateMeta
+from app.schemas.template import PdfExportResponse, TemplateMeta, TemplateRecognizeResponse
 from app.services.anti_slop_guard import lint_document
 from app.services.pdf_exporter import export_html_to_pdf
 from app.services.renderer import file_to_data_uri, load_template_manifest, render_resume_html
+from app.services.template_recognizer import recognize_template_from_bytes
 
 router = APIRouter(prefix="/api/v1", tags=["templates"])
 
@@ -52,8 +53,25 @@ def _resolve_photo_data_uri(db: Session, photo_asset_id: str | None) -> str | No
 
 @router.get("/templates", response_model=list[TemplateMeta])
 def list_templates() -> list[TemplateMeta]:
-    """返回内置 5 套中文 A4 精品模板元信息与默认色板。"""
+    """返回内置中文 A4 模板元信息与默认色板。"""
     return load_template_manifest()
+
+
+@router.post("/templates/recognize-style", response_model=TemplateRecognizeResponse)
+def recognize_template_style(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> TemplateRecognizeResponse:
+    """上传简历 PDF 或图片，自动识别主色调、版式骨架与排版参数。"""
+    raw = file.file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="文件大小不能超过 15MB")
+    try:
+        return recognize_template_from_bytes(db, raw, file.filename or "template.png")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"识别模板失败：{exc}") from exc
 
 
 @router.post("/resumes/{resume_id}/render-html", response_class=HTMLResponse)

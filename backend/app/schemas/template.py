@@ -53,3 +53,15 @@ class PdfExportResponse(BaseModel):
     download_url: str
     verify: PdfVerifyReport
     unconfirmed_override: bool = False
+
+
+class TemplateRecognizeResponse(BaseModel):
+    """上传 PDF/图片自动识别模板样式结果。"""
+
+    matched_template_id: TemplateId
+    matched_template_name: str
+    extracted_accent_color: str
+    style_config: StyleConfig
+    detected_features: list[str] = Field(default_factory=list)
+    used_vlm: bool = False
+    preview_summary: str = ""

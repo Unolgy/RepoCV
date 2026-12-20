@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../api/client";
+import { useVaultStore } from "./useVaultStore";
 import type {
   BulletItem,
   LintReport,
@@ -137,6 +138,9 @@ export interface ResumeState {
   moveEntry: (moduleId: string, entryId: string, direction: "up" | "down") => void;
   toggleEntryHidden: (moduleId: string, entryId: string) => void;
   toggleHeaderLanguage: (lang: "zh" | "en") => void;
+  compressVertical: (direction: -1 | 1) => void;
+  compressHorizontal: (direction: -1 | 1) => void;
+  applyDensityPreset: (preset: "compact" | "normal" | "relaxed") => void;
   insertEntryFromFact: (
     moduleType: ResumeModule["type"],
     entry: ResumeEntryItem,
@@ -449,6 +453,61 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       }, true);
     },
 
+    compressVertical: (direction) => {
+      const clamp = (v: number, min: number, max: number) =>
+        Number(Math.max(min, Math.min(max, v)).toFixed(2));
+      get().updateDocument((draft) => {
+        const s = draft.style;
+        s.margin_top_mm = clamp(s.margin_top_mm + direction * 0.8, 7.5, 22);
+        s.margin_bottom_mm = clamp(s.margin_bottom_mm + direction * 0.8, 7.5, 22);
+        s.line_height = clamp(s.line_height + direction * 0.04, 1.2, 1.72);
+        s.section_gap_px = clamp(s.section_gap_px + direction * 1.0, 4, 18);
+        s.entry_gap_px = clamp(s.entry_gap_px + direction * 0.8, 3, 16);
+      }, true);
+    },
+
+    compressHorizontal: (direction) => {
+      const clamp = (v: number, min: number, max: number) =>
+        Number(Math.max(min, Math.min(max, v)).toFixed(1));
+      get().updateDocument((draft) => {
+        const s = draft.style;
+        // direction = -1 表示“左右压缩边距（正文更宽，行数更少）”
+        s.margin_x_mm = clamp(s.margin_x_mm + direction * 1.2, 9.0, 22.0);
+      }, true);
+    },
+
+    applyDensityPreset: (preset) => {
+      const presets = {
+        compact: {
+          margin_top_mm: 8.5,
+          margin_bottom_mm: 8.0,
+          margin_x_mm: 10.5,
+          line_height: 1.28,
+          section_gap_px: 6,
+          entry_gap_px: 4.5,
+        },
+        normal: {
+          margin_top_mm: 11.0,
+          margin_bottom_mm: 10.0,
+          margin_x_mm: 13.0,
+          line_height: 1.4,
+          section_gap_px: 8.5,
+          entry_gap_px: 6.5,
+        },
+        relaxed: {
+          margin_top_mm: 14.0,
+          margin_bottom_mm: 13.0,
+          margin_x_mm: 15.5,
+          line_height: 1.54,
+          section_gap_px: 12,
+          entry_gap_px: 9,
+        },
+      } as const;
+      get().updateDocument((draft) => {
+        draft.style = { ...draft.style, ...presets[preset] };
+      }, true);
+    },
+
     insertEntryFromFact: (moduleType, entry, factId) => {
       get().updateDocument((draft) => {
         let mod = draft.modules.find((m) => m.type === moduleType);
@@ -526,6 +585,8 @@ export const useResumeStore = create<ResumeState>((set, get) => {
           saveStatus: "saved",
           saveError: "",
         });
+        // 静默同步个人资料库中的基础信息
+        void useVaultStore.getState().loadVault().catch(() => {});
       } catch (err) {
         set({
           saveStatus: "error",

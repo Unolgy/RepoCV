@@ -1,0 +1,205 @@
+/*
+ * 模板 10：深海蓝经典双线风（navy-classic-photo）
+ * 特点：端庄深海蓝主色、图文并排头部、精致双细线分节，
+ * 适合国企、科研院所与正式校招/社招投递。
+ */
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 7px;
+  margin-bottom: calc(var(--rc-section-gap) + 2px);
+  border-bottom: 2.5px double var(--rc-accent);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-name-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 4px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-name {
+  font-size: calc(var(--rc-font-size) + 12pt);
+  font-weight: 700;
+  color: var(--rc-accent);
+  letter-spacing: 2px;
+  line-height: 1.1;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-role-badge {
+  font-size: calc(var(--rc-font-size) + 0.1pt);
+  font-weight: 600;
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-meta-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: calc(var(--rc-font-size) - 0.5pt);
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-meta-row > span:not(:last-child)::after {
+  content: "|";
+  margin-left: 12px;
+  color: #cbd5e1;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-sec-title {
+  border-bottom: 1.5px solid var(--rc-accent);
+  padding-bottom: 2px;
+  margin-bottom: 5px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-sec-title > span {
+  font-size: calc(var(--rc-font-size) + 0.6pt);
+  font-weight: 700;
+  color: var(--rc-accent);
+  letter-spacing: 0.8px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-summary {
+  font-size: calc(var(--rc-font-size) - 0.2pt);
+  color: var(--rc-ink-secondary);
+  text-align: justify;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-edu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-edu-school {
+  font-weight: 700;
+  color: var(--rc-ink);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-edu-tag {
+  font-size: calc(var(--rc-font-size) - 1.3pt);
+  color: var(--rc-accent);
+  border: 1px solid var(--rc-accent-border);
+  background: var(--rc-accent-soft);
+  padding: 0 5px;
+  border-radius: 2px;
+  margin-left: 5px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-edu-major {
+  margin-left: 8px;
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-edu-detail {
+  font-size: calc(var(--rc-font-size) - 0.45pt);
+  color: var(--rc-ink-secondary);
+  margin-top: 1px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-skill-list,
+.repocv-doc[data-template="navy-classic-photo"] .rc-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-skill-list li,
+.repocv-doc[data-template="navy-classic-photo"] .rc-compact-list li {
+  font-size: calc(var(--rc-font-size) - 0.2pt);
+  color: var(--rc-ink-secondary);
+  padding-left: 10px;
+  position: relative;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-skill-list li::before,
+.repocv-doc[data-template="navy-classic-photo"] .rc-compact-list li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--rc-accent);
+  font-weight: 700;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-compact-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-title {
+  font-weight: 700;
+  color: var(--rc-ink);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-role {
+  font-size: calc(var(--rc-font-size) - 0.35pt);
+  font-weight: 600;
+  color: var(--rc-ink-secondary);
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-link {
+  font-size: calc(var(--rc-font-size) - 1.1pt);
+  color: var(--rc-accent);
+  white-space: nowrap;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-entry-summary {
+  font-size: calc(var(--rc-font-size) - 0.3pt);
+  color: var(--rc-muted);
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-bullets li {
+  position: relative;
+  padding-left: 10px;
+  font-size: calc(var(--rc-font-size) - 0.2pt);
+  color: var(--rc-ink-secondary);
+  text-align: justify;
+}
+
+.repocv-doc[data-template="navy-classic-photo"] .rc-bullets li::before {
+  content: "▪";
+  position: absolute;
+  left: 0;
+  color: var(--rc-accent);
+  font-size: calc(var(--rc-font-size) - 0.9pt);
+}

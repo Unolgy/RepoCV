@@ -29,7 +29,8 @@ export interface WorkbenchState {
     | "git_ingest"
     | "folder_ingest"
     | "career_toolbox"
-    | "md_guide";
+    | "md_guide"
+    | "template_gallery";
 
   setTemplates: (templates: TemplateMeta[]) => void;
   setLeftTab: (tab: "editor" | "vault") => void;

@@ -36,7 +36,7 @@ import type {
   ScanJobEvent,
 } from "../types/ingestion";
 import type { MaskedSettingsResponse } from "../types/settings";
-import type { PdfExportResponse, TemplateMeta } from "../types/template";
+import type { PdfExportResponse, TemplateMeta, TemplateRecognizeResponse } from "../types/template";
 
 export class ApiError extends Error {
   status: number;
@@ -165,6 +165,25 @@ export const api = {
       `/api/v1/resumes/${resumeId}/export/pdf-report?allow_unconfirmed=${allowUnconfirmed}`,
       { method: "POST" }
     ),
+  recognizeTemplateStyle: async (file: File): Promise<TemplateRecognizeResponse> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/api/v1/templates/recognize-style", {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `识别模板失败 (${res.status})`;
+      try {
+        const data = (await res.json()) as { detail?: string };
+        if (data.detail) msg = data.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return (await res.json()) as TemplateRecognizeResponse;
+  },
   exportEditableHtml: async (resumeId: string): Promise<string> => {
     const res = await fetch(`/api/v1/resumes/${resumeId}/export/editable-html`, {
       method: "POST",

@@ -113,11 +113,32 @@ describe("useResumeStore Undo/Redo 与模板契约", () => {
     expect(useResumeStore.getState().document?.basics.name).toBe("张明远");
   });
 
-  it("内置 5 套模板且默认字号均严守 >= 8.2pt 底线", () => {
-    expect(LOCAL_TEMPLATES).toHaveLength(5);
+  it("内置 10 套模板且默认字号均严守 >= 8.2pt 底线", () => {
+    expect(LOCAL_TEMPLATES).toHaveLength(10);
     for (const tpl of LOCAL_TEMPLATES) {
       expect(tpl.default_style.font_size_pt).toBeGreaterThanOrEqual(8.2);
       expect(tpl.default_accent).toMatch(/^#[0-9a-fA-F]{6}$/);
     }
+  });
+
+  it("支持上下左右快捷压缩与三档密度预设（可撤销）", () => {
+    const initStyle = { ...useResumeStore.getState().document!.style };
+    useResumeStore.getState().compressVertical(-1);
+    expect(useResumeStore.getState().document!.style.margin_top_mm).toBeLessThan(
+      initStyle.margin_top_mm
+    );
+    expect(useResumeStore.getState().document!.style.line_height).toBeLessThan(
+      initStyle.line_height
+    );
+
+    useResumeStore.getState().compressHorizontal(-1);
+    expect(useResumeStore.getState().document!.style.margin_x_mm).toBeLessThan(
+      initStyle.margin_x_mm
+    );
+
+    useResumeStore.getState().applyDensityPreset("compact");
+    expect(useResumeStore.getState().document!.style.margin_top_mm).toBe(8.5);
+    useResumeStore.getState().applyDensityPreset("relaxed");
+    expect(useResumeStore.getState().document!.style.margin_top_mm).toBe(14.0);
   });
 });

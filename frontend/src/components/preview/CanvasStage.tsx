@@ -1,7 +1,18 @@
 import React, { useRef } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import {
+  ArrowDownUp,
+  LayoutTemplate,
+  Maximize2,
+  MoveHorizontal,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { ResumeRenderer } from "../../engine/ResumeRenderer";
-import { PageMetricsOverlay, A4_HEIGHT_MM } from "../../engine/PageMetricsOverlay";
+import {
+  PageMetricsOverlay,
+  A4_HEIGHT_MM,
+  A4_HEIGHT_PX,
+} from "../../engine/PageMetricsOverlay";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 
@@ -12,9 +23,14 @@ export const CanvasStage: React.FC = () => {
   const canvasZoom = useWorkbenchStore((s) => s.canvasZoom);
   const setCanvasZoom = useWorkbenchStore((s) => s.setCanvasZoom);
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
+  const selectedEntryId = useWorkbenchStore((s) => s.selectedEntryId);
   const focusItem = useWorkbenchStore((s) => s.focusItem);
   const metrics = useWorkbenchStore((s) => s.metrics);
   const setMetrics = useWorkbenchStore((s) => s.setMetrics);
+  const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
+  const compressVertical = useResumeStore((s) => s.compressVertical);
+  const compressHorizontal = useResumeStore((s) => s.compressHorizontal);
+  const applyDensityPreset = useResumeStore((s) => s.applyDensityPreset);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
@@ -44,7 +60,7 @@ export const CanvasStage: React.FC = () => {
 
   return (
     <section className="relative flex min-w-0 flex-1 flex-col rc-canvas-dots">
-      {/* 紧凑画布状态条 */}
+      {/* 紧凑画布状态与快捷压缩条 */}
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-slate-200/80 bg-white/85 px-3 backdrop-blur-sm">
         <div className="flex shrink-0 items-center gap-1.5 text-xs">
           <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 tabular-nums">
@@ -64,6 +80,75 @@ export const CanvasStage: React.FC = () => {
               高度 {metrics.contentHeightMm} / {targetPages * A4_HEIGHT_MM}mm
             </span>
           )}
+        </div>
+
+        {/* 原创上下左右快捷压缩与密度档位 */}
+        <div className="flex shrink-0 items-center gap-1">
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 px-1 py-0.5 text-[10.5px]">
+            <ArrowDownUp className="mr-0.5 h-3 w-3 text-slate-400" />
+            <button
+              type="button"
+              onClick={() => compressVertical(-1)}
+              className="rounded px-1 text-slate-600 hover:bg-white hover:text-[#0f6eb4]"
+              title="上下压缩（收紧上下边距、行距与模块间距）"
+            >
+              -
+            </button>
+            <button
+              type="button"
+              onClick={() => compressVertical(1)}
+              className="rounded px-1 text-slate-600 hover:bg-white hover:text-[#0f6eb4]"
+              title="上下舒展（放宽上下边距、行距与模块间距）"
+            >
+              +
+            </button>
+          </div>
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 px-1 py-0.5 text-[10.5px]">
+            <MoveHorizontal className="mr-0.5 h-3 w-3 text-slate-400" />
+            <button
+              type="button"
+              onClick={() => compressHorizontal(-1)}
+              className="rounded px-1 text-slate-600 hover:bg-white hover:text-[#0f6eb4]"
+              title="左右压缩边距（正文更宽、减少折行）"
+            >
+              -
+            </button>
+            <button
+              type="button"
+              onClick={() => compressHorizontal(1)}
+              className="rounded px-1 text-slate-600 hover:bg-white hover:text-[#0f6eb4]"
+              title="左右放宽边距"
+            >
+              +
+            </button>
+          </div>
+          <div className="hidden items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[10.5px] sm:flex">
+            {(
+              [
+                ["compact", "紧凑"],
+                ["normal", "标准"],
+                ["relaxed", "舒展"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => applyDensityPreset(k)}
+                className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-white hover:text-slate-900"
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveModal("template_gallery")}
+            className="hidden items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50 hover:text-[#0f6eb4] md:inline-flex"
+            title="打开模板中心"
+          >
+            <LayoutTemplate className="h-3 w-3" />
+            换模板
+          </button>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -98,7 +183,7 @@ export const CanvasStage: React.FC = () => {
         </div>
       </div>
 
-      {/* 可滚动 1:1 A4 纸张舞台 */}
+      {/* 可滚动多页独立 A4 纸张舞台 */}
       <div
         ref={stageRef}
         className="flex-1 overflow-auto px-6 py-6 rc-scroll"
@@ -108,24 +193,84 @@ export const CanvasStage: React.FC = () => {
           style={{
             width: "210mm",
             transform: `scale(${canvasZoom})`,
-            marginBottom: `${Math.max(0, (metrics.contentHeightPx * (canvasZoom - 1)) + 32)}px`,
+            marginBottom: `${Math.max(
+              0,
+              (metrics.pageCount * A4_HEIGHT_PX + (metrics.pageCount - 1) * 44) *
+                (canvasZoom - 1) +
+                32
+            )}px`,
           }}
         >
-          <div className="relative">
-            <ResumeRenderer
-              doc={doc}
-              style={doc.style}
-              templates={templates}
-              selectedModuleId={selectedModuleId}
-              onSelectModule={(modId, entryId) => focusItem(modId, entryId || null)}
-              pageRef={pageRef}
-            />
-            <PageMetricsOverlay
-              pageRef={pageRef}
-              targetPages={targetPages}
-              pageCount={metrics.pageCount}
-              onMetricsChange={setMetrics}
-            />
+          {/* 实时测高（挂载在第 1 页 DOM 上，不受裁剪影响） */}
+          <PageMetricsOverlay
+            pageRef={pageRef}
+            targetPages={targetPages}
+            pageCount={metrics.pageCount}
+            onMetricsChange={setMetrics}
+          />
+
+          <div className="flex flex-col">
+            {Array.from({ length: metrics.pageCount }, (_, pageIdx) => {
+              const pageNum = pageIdx + 1;
+              const isOverflowBreak =
+                pageNum === targetPages && metrics.pageCount > targetPages;
+              return (
+                <React.Fragment key={pageNum}>
+                  {/* 单张独立 A4 纸张卡片 */}
+                  <div
+                    className="relative overflow-hidden bg-white rc-paper-shadow"
+                    style={{ width: "210mm", height: `${A4_HEIGHT_MM}mm` }}
+                  >
+                    <div
+                      style={{
+                        transform: `translateY(-${pageIdx * A4_HEIGHT_MM}mm)`,
+                      }}
+                    >
+                      <ResumeRenderer
+                        doc={doc}
+                        style={doc.style}
+                        templates={templates}
+                        selectedModuleId={selectedModuleId}
+                        selectedEntryId={selectedEntryId}
+                        onSelectModule={(modId, entryId) =>
+                          focusItem(modId, entryId || null)
+                        }
+                        pageRef={pageIdx === 0 ? pageRef : undefined}
+                        minPages={metrics.pageCount}
+                        embedded
+                      />
+                    </div>
+                  </div>
+
+                  {/* 页间独立分隔带（仅在 2 页及以上时显示） */}
+                  {pageNum < metrics.pageCount && (
+                    <div className="flex h-[44px] items-center justify-center gap-3 px-4 select-none">
+                      <div
+                        className={`h-px flex-1 border-t border-dashed ${
+                          isOverflowBreak ? "border-rose-400" : "border-slate-300"
+                        }`}
+                      />
+                      <span
+                        className={`rounded-full px-3 py-0.5 text-[11px] font-medium shadow-xs ${
+                          isOverflowBreak
+                            ? "bg-rose-600 text-white"
+                            : "border border-slate-200 bg-white text-slate-500"
+                        }`}
+                      >
+                        {isOverflowBreak
+                          ? `第 ${pageNum} 页结束 · 已溢出至第 ${pageNum + 1} 页（超出 ${metrics.overflowMm}mm）`
+                          : `第 ${pageNum} 页 / 共 ${metrics.pageCount} 页`}
+                      </span>
+                      <div
+                        className={`h-px flex-1 border-t border-dashed ${
+                          isOverflowBreak ? "border-rose-400" : "border-slate-300"
+                        }`}
+                      />
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </div>
         </div>
       </div>

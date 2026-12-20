@@ -11,6 +11,7 @@ import {
   FolderGit2,
   FolderOpen,
   History,
+  LayoutTemplate,
   Palette,
   PanelRightClose,
   PanelRightOpen,
@@ -303,6 +304,16 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
         >
           <History className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">历史</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveModal("template_gallery")}
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          title="浏览 10 套模板或上传 PDF/图片识别复刻风格"
+        >
+          <LayoutTemplate className="h-3.5 w-3.5 text-[#0f6eb4]" />
+          <span className="hidden lg:inline">模板中心</span>
         </button>
 
         <div className="relative" ref={styleRef}>

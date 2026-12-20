@@ -28,8 +28,11 @@ interface ResumeRendererProps {
   style?: StyleConfig;
   templates?: TemplateMeta[];
   selectedModuleId?: string | null;
+  selectedEntryId?: string | null;
   onSelectModule?: (moduleId: string, entryId?: string | null) => void;
   pageRef?: React.RefObject<HTMLDivElement | null>;
+  minPages?: number;
+  embedded?: boolean;
 }
 
 export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
@@ -37,8 +40,11 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   style,
   templates,
   selectedModuleId,
+  selectedEntryId,
   onSelectModule,
   pageRef,
+  minPages = 1,
+  embedded = false,
 }) => {
   useEffect(() => {
     ensureTemplateStylesInjected();
@@ -86,7 +92,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   const renderEduItem = (modId: string, item: ResumeEntryItem) => (
     <div
       key={item.id}
-      className="rc-edu-item rc-clickable"
+      className={`rc-edu-item rc-clickable${
+        selectedEntryId === item.id ? " rc-clickable-active" : ""
+      }`}
       onClick={(e) => {
         e.stopPropagation();
         onSelectModule?.(modId, item.id);
@@ -135,7 +143,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     return (
       <div
         key={item.id}
-        className="rc-entry rc-clickable"
+        className={`rc-entry rc-clickable${
+          selectedEntryId === item.id ? " rc-clickable-active" : ""
+        }`}
         onClick={(e) => {
           e.stopPropagation();
           onSelectModule?.(modId, item.id);
@@ -184,7 +194,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
       mod.type === "work" ||
       mod.type === "projects" ||
       mod.type === "campus";
-    const isActive = selectedModuleId === mod.id;
+    const isActive = selectedModuleId === mod.id && !selectedEntryId;
     const visibleItems = mod.items.filter((it) => !it.hidden);
     const modAlignCls =
       mod.text_align && mod.text_align !== "left" ? ` rc-align-${mod.text_align}` : "";
@@ -285,11 +295,18 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   };
 
   const b = doc.basics;
+  const extraParts = (b.extra_fields || [])
+    .filter((ef) => ef.display.trim())
+    .map((ef) => (ef.label ? `${ef.label}：${ef.display}` : ef.display));
   const row1 = [
+    b.gender || "",
+    b.age || "",
+    b.political_status || "",
     b.phone ? `电话：${b.phone}` : "",
     b.email ? `邮箱：${b.email}` : "",
     b.location,
     b.status_line,
+    ...extraParts,
   ].filter(Boolean);
 
   const photoBoxNode = renderPhotoBox();
@@ -306,7 +323,11 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
       data-photo-shape={photoShape}
       style={styleVars}
     >
-      <div className="rc-page rc-paper-shadow" ref={pageRef}>
+      <div
+        className={`rc-page${embedded ? "" : " rc-paper-shadow"}`}
+        ref={pageRef}
+        style={{ minHeight: `${Math.max(1, minPages) * 297}mm` }}
+      >
         {meta.layout === "sidebar" ? (
           <>
             <aside className="rc-sidebar">
@@ -318,7 +339,16 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
               <div>
                 <div className="rc-side-block-title">联系方式</div>
                 <div className="rc-side-meta">
-                  {[b.location, b.phone, b.email, b.status_line]
+                  {[
+                    b.gender || "",
+                    b.age || "",
+                    b.political_status || "",
+                    b.location,
+                    b.phone,
+                    b.email,
+                    b.status_line,
+                    ...extraParts,
+                  ]
                     .filter(Boolean)
                     .map((line, i) => (
                       <div key={i}>{line}</div>
@@ -352,7 +382,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         ) : (
           <>
             <header
-              className={`rc-header rc-clickable${photoBoxNode ? " rc-has-photo" : ""}`}
+              className={`rc-header rc-clickable${photoBoxNode ? " rc-has-photo" : ""}${
+                selectedModuleId === "basics" ? " rc-clickable-active" : ""
+              }`}
               onClick={() => onSelectModule?.("basics", null)}
             >
               <div className="rc-header-main">
@@ -360,6 +392,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
                   <h1 className="rc-name">{b.name}</h1>
                   {b.target_role && <span className="rc-role-badge">{b.target_role}</span>}
                 </div>
+                {b.tagline && <div className="rc-tagline">{b.tagline}</div>}
                 <div className="rc-meta-lines">
                   {row1.length > 0 && (
                     <div className="rc-meta-row">

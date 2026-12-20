@@ -154,6 +154,7 @@ const ResumeEditorPane: React.FC = () => {
   const toggleFactRefOnBullet = useResumeStore((s) => s.toggleFactRefOnBullet);
 
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
+  const selectedEntryId = useWorkbenchStore((s) => s.selectedEntryId);
   const focusItem = useWorkbenchStore((s) => s.focusItem);
   const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
 
@@ -163,6 +164,7 @@ const ResumeEditorPane: React.FC = () => {
 
   const [modulePanelOpen, setModulePanelOpen] = useState(false);
   const [activeField, setActiveField] = useState<ActiveTextFieldTarget | null>(null);
+  const [selectionTick, setSelectionTick] = useState(0);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoErr, setPhotoErr] = useState("");
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -212,6 +214,7 @@ const ResumeEditorPane: React.FC = () => {
     <div className="flex flex-1 flex-col overflow-hidden">
       <RichTextToolbar
         activeTarget={activeField}
+        selectionTick={selectionTick}
         canUndo={pastLen > 0}
         canRedo={futureLen > 0}
         onUndo={undo}
@@ -258,13 +261,25 @@ const ResumeEditorPane: React.FC = () => {
         )}
 
         {/* 顶部基本信息与个人照片折叠卡 */}
-        <div className="rounded-lg border border-slate-200 bg-white">
+        <div
+          className={`rounded-lg border bg-white transition ${
+            selectedModuleId === "basics"
+              ? "border-[#0f6eb4]/65 ring-2 ring-[#0f6eb4]/15"
+              : "border-slate-200"
+          }`}
+        >
           <button
             type="button"
             onClick={() => focusItem(selectedModuleId === "basics" ? "" : "basics")}
             className="flex w-full items-center justify-between px-3 py-2.5 text-left"
           >
-            <span className="text-xs font-semibold text-slate-900">个人信息与照片</span>
+            <span
+              className={`text-xs font-semibold ${
+                selectedModuleId === "basics" ? "text-[#0f6eb4]" : "text-slate-900"
+              }`}
+            >
+              个人信息与照片
+            </span>
             {selectedModuleId === "basics" ? (
               <ChevronDown className="h-4 w-4 text-slate-400" />
             ) : (
@@ -391,6 +406,81 @@ const ResumeEditorPane: React.FC = () => {
                 value={doc.basics.status_line}
                 onChange={(v) => updateDocument((d) => { d.basics.status_line = v; })}
               />
+              <FieldInput
+                label="性别"
+                value={doc.basics.gender || ""}
+                onChange={(v) => updateDocument((d) => { d.basics.gender = v; })}
+              />
+              <FieldInput
+                label="年龄 / 出生"
+                value={doc.basics.age || ""}
+                onChange={(v) => updateDocument((d) => { d.basics.age = v; })}
+              />
+              <FieldInput
+                label="政治面貌"
+                value={doc.basics.political_status || ""}
+                onChange={(v) => updateDocument((d) => { d.basics.political_status = v; })}
+              />
+              <div className="col-span-2">
+                <FieldInput
+                  label="个人标语（可选）"
+                  value={doc.basics.tagline || ""}
+                  onChange={(v) => updateDocument((d) => { d.basics.tagline = v; })}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-slate-500">自定义信息项</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDocument((d) => {
+                      if (!d.basics.extra_fields) d.basics.extra_fields = [];
+                      d.basics.extra_fields.push({ label: "微信", display: "", url: "" });
+                    })
+                  }
+                  className="inline-flex items-center gap-0.5 text-[11px] text-[#0f6eb4] hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  新增信息项
+                </button>
+              </div>
+              {(doc.basics.extra_fields || []).map((ef, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <input
+                    className="w-16 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
+                    value={ef.label}
+                    placeholder="标签"
+                    onChange={(e) =>
+                      updateDocument((d) => {
+                        if (d.basics.extra_fields) d.basics.extra_fields[idx].label = e.target.value;
+                      })
+                    }
+                  />
+                  <input
+                    className="min-w-0 flex-1 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
+                    value={ef.display}
+                    placeholder="内容（如微信号、籍贯、期望城市）"
+                    onChange={(e) =>
+                      updateDocument((d) => {
+                        if (d.basics.extra_fields) d.basics.extra_fields[idx].display = e.target.value;
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateDocument((d) => {
+                        d.basics.extra_fields?.splice(idx, 1);
+                      })
+                    }
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between">
@@ -456,6 +546,8 @@ const ResumeEditorPane: React.FC = () => {
                 key={mod.id}
                 module={mod}
                 expanded={selectedModuleId === mod.id}
+                selectedEntryId={selectedEntryId}
+                onSelectEntry={(entryId) => focusItem(mod.id, entryId)}
                 onToggleExpand={() => focusItem(selectedModuleId === mod.id ? "" : mod.id)}
                 onToggleVisible={() => toggleModuleVisibility(mod.id)}
                 onRename={(title) =>
@@ -549,7 +641,11 @@ const ResumeEditorPane: React.FC = () => {
                 onToggleFactRef={(itemId, bulletId, factId) =>
                   toggleFactRefOnBullet(mod.id, itemId, bulletId, factId)
                 }
-                onFocusField={setActiveField}
+                onFocusField={(target) => {
+                  setActiveField(target);
+                  setSelectionTick((t) => t + 1);
+                }}
+                onSelectionChange={() => setSelectionTick((t) => t + 1)}
                 factsById={factsById}
                 allFacts={facts}
               />
@@ -565,6 +661,8 @@ const ResumeEditorPane: React.FC = () => {
 interface SortableModuleCardProps {
   module: ResumeModule;
   expanded: boolean;
+  selectedEntryId: string | null;
+  onSelectEntry: (entryId: string | null) => void;
   onToggleExpand: () => void;
   onToggleVisible: () => void;
   onRename: (title: string) => void;
@@ -580,6 +678,7 @@ interface SortableModuleCardProps {
   onRemoveBullet: (itemId: string, bulletId: string) => void;
   onToggleFactRef: (itemId: string, bulletId: string, factId: string) => void;
   onFocusField: (target: ActiveTextFieldTarget) => void;
+  onSelectionChange: () => void;
   factsById: Record<string, FactItem>;
   allFacts: FactItem[];
 }
@@ -587,6 +686,8 @@ interface SortableModuleCardProps {
 const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
   module,
   expanded,
+  selectedEntryId,
+  onSelectEntry,
   onToggleExpand,
   onToggleVisible,
   onRename,
@@ -602,6 +703,7 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
   onRemoveBullet,
   onToggleFactRef,
   onFocusField,
+  onSelectionChange,
   factsById,
   allFacts,
 }) => {
@@ -618,7 +720,11 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
       ref={setNodeRef}
       style={style}
       className={`rounded-lg border bg-white transition ${
-        isDragging ? "z-30 border-[#0f6eb4] shadow-lg" : "border-slate-200"
+        isDragging
+          ? "z-30 border-[#0f6eb4] shadow-lg"
+          : expanded
+          ? "border-[#0f6eb4]/65 ring-2 ring-[#0f6eb4]/15"
+          : "border-slate-200"
       } ${!module.visible ? "opacity-60" : ""}`}
     >
       <div className="flex items-center gap-1 px-2 py-2">
@@ -642,7 +748,13 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
           ) : (
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           )}
-          <span className="truncate text-xs font-semibold text-slate-800">{module.title}</span>
+          <span
+            className={`truncate text-xs font-semibold ${
+              expanded ? "text-[#0f6eb4]" : "text-slate-800"
+            }`}
+          >
+            {module.title}
+          </span>
           {module.items.length > 0 && (
             <span className="rounded bg-slate-100 px-1.5 text-[10px] text-slate-500">
               {module.items.length}
@@ -677,32 +789,41 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
           {module.type === "summary" || module.type === "hobbies" ? (
             <BoldTextarea
               label={module.type === "hobbies" ? "兴趣爱好内容" : "自我评价内容"}
+              fieldLabel={module.title}
               value={module.content}
               rows={3}
               onChange={onUpdateSummary}
               textAlign={module.text_align || "left"}
               onSetTextAlign={onSetModuleAlign}
               onFocusField={onFocusField}
+              onSelectionChange={onSelectionChange}
             />
           ) : (
             <div className="space-y-2.5">
               {module.type === "custom" && (
                 <BoldTextarea
                   label="模块说明（可选）"
+                  fieldLabel={`${module.title} · 说明`}
                   value={module.content}
                   rows={2}
                   onChange={onUpdateSummary}
                   textAlign={module.text_align || "left"}
                   onSetTextAlign={onSetModuleAlign}
                   onFocusField={onFocusField}
+                  onSelectionChange={onSelectionChange}
                 />
               )}
-              {module.items.map((item, itemIdx) => (
+              {module.items.map((item, itemIdx) => {
+                const isItemActive = selectedEntryId === item.id;
+                return (
                 <div
                   key={item.id}
-                  className={`rounded-md border border-slate-200 bg-slate-50/60 p-2.5 space-y-2 ${
-                    item.hidden ? "opacity-55" : ""
-                  }`}
+                  onClick={() => onSelectEntry(item.id)}
+                  className={`rounded-md border p-2.5 space-y-2 transition ${
+                    isItemActive
+                      ? "border-[#0f6eb4]/50 border-l-2 border-l-[#0f6eb4] bg-sky-50/35"
+                      : "border-slate-200 bg-slate-50/60"
+                  } ${item.hidden ? "opacity-55" : ""}`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -793,12 +914,17 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                       <div className="col-span-2">
                         <BoldTextarea
                           label="GPA 与主修课程"
+                          fieldLabel={`${module.title} · 详情`}
                           value={item.detail}
                           rows={2}
                           onChange={(v) => onUpdateItem(item.id, (it) => { it.detail = v; })}
                           textAlign={item.text_align || "left"}
                           onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
-                          onFocusField={onFocusField}
+                          onFocusField={(t) => {
+                            onSelectEntry(item.id);
+                            onFocusField(t);
+                          }}
+                          onSelectionChange={onSelectionChange}
                         />
                       </div>
                     </div>
@@ -813,12 +939,17 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                       />
                       <BoldTextarea
                         label="技能内容"
+                        fieldLabel={`${module.title} · ${item.category || "技能"}`}
                         value={item.skills_text}
                         rows={2}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.skills_text = v; })}
                         textAlign={item.text_align || "left"}
                         onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
-                        onFocusField={onFocusField}
+                        onFocusField={(t) => {
+                          onSelectEntry(item.id);
+                          onFocusField(t);
+                        }}
+                        onSelectionChange={onSelectionChange}
                       />
                     </div>
                   )}
@@ -888,12 +1019,17 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                       </div>
                       <BoldTextarea
                         label="一句话背景（可选）"
+                        fieldLabel={`${module.title} · 背景`}
                         value={item.summary}
                         rows={1}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.summary = v; })}
                         textAlign={item.text_align || "left"}
                         onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
-                        onFocusField={onFocusField}
+                        onFocusField={(t) => {
+                          onSelectEntry(item.id);
+                          onFocusField(t);
+                        }}
+                        onSelectionChange={onSelectionChange}
                       />
 
                       {/* 经历要点与来源 */}
@@ -902,6 +1038,7 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                           <div key={b.id} className="rounded border border-slate-200 bg-white p-2">
                             <BulletEditorRow
                               index={bIdx}
+                              fieldLabel={`${module.title} · 要点 ${bIdx + 1}`}
                               value={b.text}
                               hasUnconfirmed={b.has_unconfirmed || b.text.includes("【待确认】")}
                               slopWarnings={b.slop_warnings}
@@ -916,7 +1053,11 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                               onSetTextAlign={(a) =>
                                 onUpdateItem(item.id, (it) => { it.text_align = a; })
                               }
-                              onFocusField={onFocusField}
+                              onFocusField={(t) => {
+                                onSelectEntry(item.id);
+                                onFocusField(t);
+                              }}
+                              onSelectionChange={onSelectionChange}
                               onChange={(text) =>
                                 onUpdateItem(item.id, (it) => {
                                   const target = it.bullets.find((x) => x.id === b.id);
@@ -940,7 +1081,8 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
               <button
                 type="button"
                 onClick={onAddItem}
@@ -959,6 +1101,7 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
 
 interface BulletEditorRowProps {
   index: number;
+  fieldLabel: string;
   value: string;
   hasUnconfirmed: boolean;
   slopWarnings: string[];
@@ -970,6 +1113,7 @@ interface BulletEditorRowProps {
   textAlign: TextAlign;
   onSetTextAlign: (a: TextAlign) => void;
   onFocusField: (target: ActiveTextFieldTarget) => void;
+  onSelectionChange: () => void;
   onChange: (next: string) => void;
   onRemove: () => void;
   onToggleRef: (factId: string) => void;
@@ -977,6 +1121,7 @@ interface BulletEditorRowProps {
 
 const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   index,
+  fieldLabel,
   value,
   hasUnconfirmed,
   slopWarnings,
@@ -988,6 +1133,7 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   textAlign,
   onSetTextAlign,
   onFocusField,
+  onSelectionChange,
   onChange,
   onRemove,
   onToggleRef,
@@ -1076,6 +1222,7 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
         value={value}
         onFocus={() =>
           onFocusField({
+            label: fieldLabel,
             getEl: () => ref.current,
             getValue: () => valRef.current,
             apply: onChange,
@@ -1085,9 +1232,15 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
             setTextAlign: onSetTextAlign,
           })
         }
-        onChange={(e) => onChange(e.target.value)}
+        onClick={onSelectionChange}
+        onKeyUp={onSelectionChange}
+        onSelect={onSelectionChange}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onSelectionChange();
+        }}
         placeholder="写清做了什么、用了什么技术、达成什么结果；用 **关键词** 加粗重点"
-        className={`w-full resize-y rounded border px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4] ${
+        className={`w-full resize-y rounded border px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4] focus:ring-2 focus:ring-[#0f6eb4]/20 ${
           hasUnconfirmed
             ? "border-amber-300 bg-amber-50/40"
             : slopWarnings.length > 0
@@ -1161,13 +1314,25 @@ const FieldInput: React.FC<{
 
 const BoldTextarea: React.FC<{
   label: string;
+  fieldLabel?: string;
   value: string;
   rows?: number;
   onChange: (value: string) => void;
   textAlign?: TextAlign;
   onSetTextAlign?: (align: TextAlign) => void;
   onFocusField?: (target: ActiveTextFieldTarget) => void;
-}> = ({ label, value, rows = 2, onChange, textAlign = "left", onSetTextAlign, onFocusField }) => {
+  onSelectionChange?: () => void;
+}> = ({
+  label,
+  fieldLabel,
+  value,
+  rows = 2,
+  onChange,
+  textAlign = "left",
+  onSetTextAlign,
+  onFocusField,
+  onSelectionChange,
+}) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const valRef = useRef(value);
   valRef.current = value;
@@ -1192,6 +1357,7 @@ const BoldTextarea: React.FC<{
         value={value}
         onFocus={() =>
           onFocusField?.({
+            label: fieldLabel || label,
             getEl: () => ref.current,
             getValue: () => valRef.current,
             apply: onChange,
@@ -1199,8 +1365,14 @@ const BoldTextarea: React.FC<{
             setTextAlign: onSetTextAlign,
           })
         }
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full resize-y rounded border border-slate-200 bg-white px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4]"
+        onClick={onSelectionChange}
+        onKeyUp={onSelectionChange}
+        onSelect={onSelectionChange}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onSelectionChange?.();
+        }}
+        className="w-full resize-y rounded border border-slate-200 bg-white px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4] focus:ring-2 focus:ring-[#0f6eb4]/20"
       />
     </div>
   );

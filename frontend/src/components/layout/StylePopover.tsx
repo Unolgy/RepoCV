@@ -1,10 +1,17 @@
 import React, { useRef, useState } from "react";
-import { Check, ImagePlus, RotateCcw } from "lucide-react";
+import { Check, ImagePlus, LayoutTemplate, RotateCcw } from "lucide-react";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { getTemplateMeta, LOCAL_TEMPLATES } from "../../engine/templateLoader";
+
+const SKIN_SWATCHES = [
+  "#111827", "#334155", "#475569", "#1e3a5f", "#0f4c5c", "#0f6eb4",
+  "#2589d6", "#1d4ed8", "#0284c7", "#0d7a72", "#0f8a5f", "#047857",
+  "#4d7c0f", "#16a34a", "#e05a47", "#dc2626", "#be123c", "#db2777",
+  "#ea580c", "#b45309", "#854d0e", "#7c3aed", "#4f46e5", "#6d28d9",
+];
 
 interface StylePopoverProps {
   onClose: () => void;
@@ -17,6 +24,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   const switchTemplate = useResumeStore((s) => s.switchTemplate);
   const toggleHeaderLanguage = useResumeStore((s) => s.toggleHeaderLanguage);
   const templates = useWorkbenchStore((s) => s.templates);
+  const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
   const loadVault = useVaultStore((s) => s.loadVault);
 
   const [uploading, setUploading] = useState(false);
@@ -61,10 +69,23 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
         </button>
       </div>
 
-      {/* 5 套模板选择 */}
-      <div className="mb-4">
-        <div className="mb-1.5 text-xs font-medium text-slate-500">选择模板（切换不丢失内容）</div>
-        <div className="grid grid-cols-1 gap-1.5">
+      {/* 模板快捷入口 */}
+      <div className="mb-3.5">
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="font-medium text-slate-500">当前模板（共 {tplList.length} 套）</span>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              setActiveModal("template_gallery");
+            }}
+            className="inline-flex items-center gap-1 font-medium text-[#0f6eb4] hover:underline"
+          >
+            <LayoutTemplate className="h-3 w-3" />
+            全部模板 / 识图复刻
+          </button>
+        </div>
+        <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5 rc-scroll">
           {tplList.map((tpl) => {
             const active = tpl.id === doc.style.template_id;
             return (
@@ -72,69 +93,61 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
                 key={tpl.id}
                 type="button"
                 onClick={() => switchTemplate(tpl.id, tpl.default_style)}
-                className={`flex items-start justify-between rounded-lg border px-2.5 py-2 text-left transition ${
+                className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
                   active
                     ? "border-[#0f6eb4] bg-sky-50/70"
                     : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                 }`}
               >
-                <div className="min-w-0 pr-2">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: tpl.default_accent }}
-                    />
-                    <span className="text-xs font-semibold text-slate-900">{tpl.name}</span>
-                    {tpl.ats_friendly && (
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.2 text-[10px] font-medium text-emerald-700">
-                        ATS
-                      </span>
-                    )}
-                    {tpl.supports_photo && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] text-slate-600">
-                        照片位
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{tpl.tagline}</p>
+                <div className="flex min-w-0 items-center gap-1.5 pr-2">
+                  <span
+                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: tpl.default_accent }}
+                  />
+                  <span className="truncate text-xs font-semibold text-slate-900">{tpl.name}</span>
                 </div>
-                {active && <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#0f6eb4]" />}
+                {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#0f6eb4]" />}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 主色 */}
+      {/* 24 色推荐皮肤 */}
       <div className="mb-3.5">
         <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-500">主题色</span>
-          <span className="font-mono text-[11px] text-slate-600">{doc.style.accent_color}</span>
+          <span className="font-medium text-slate-500">主题皮肤色</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-slate-600">{doc.style.accent_color}</span>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[10.5px] text-slate-600 hover:bg-slate-50">
+              自定义
+              <input
+                type="color"
+                value={doc.style.accent_color}
+                onChange={(e) => updateStyle({ accent_color: e.target.value }, false)}
+                className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+              />
+            </label>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {activeMeta.palette.map((color) => (
-            <button
-              key={color}
-              type="button"
-              onClick={() => updateStyle({ accent_color: color })}
-              className={`h-6 w-6 rounded-full border-2 transition ${
-                doc.style.accent_color.toLowerCase() === color.toLowerCase()
-                  ? "scale-110 border-slate-900"
-                  : "border-white ring-1 ring-slate-300"
-              }`}
-              style={{ backgroundColor: color }}
-              title={color}
-            />
-          ))}
-          <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">
-            自定义
-            <input
-              type="color"
-              value={doc.style.accent_color}
-              onChange={(e) => updateStyle({ accent_color: e.target.value }, false)}
-              className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-            />
-          </label>
+        <div className="grid grid-cols-6 gap-1.5">
+          {SKIN_SWATCHES.map((color) => {
+            const active = doc.style.accent_color.toLowerCase() === color.toLowerCase();
+            return (
+              <button
+                key={color}
+                type="button"
+                onClick={() => updateStyle({ accent_color: color })}
+                className={`flex h-6 w-full items-center justify-center rounded-md border transition ${
+                  active ? "border-slate-900 ring-2 ring-slate-900/20" : "border-white/70 hover:scale-105"
+                }`}
+                style={{ backgroundColor: color }}
+                title={color}
+              >
+                {active && <Check className="h-3 w-3 text-white drop-shadow" />}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -146,9 +159,10 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           <div className="flex gap-1">
             {(
               [
-                ["sans", "现代黑体"],
-                ["serif", "学术宋体"],
-                ["mono_accent", "极客混排"],
+                ["sans", "黑体"],
+                ["serif", "宋体"],
+                ["kaiti", "楷体"],
+                ["mono_accent", "极客"],
               ] as const
             ).map(([k, lbl]) => (
               <button
@@ -225,6 +239,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           step={0.1}
           unit="pt"
           onChange={(v) => updateStyle({ font_size_pt: v }, false)}
+          onReset={() => updateStyle({ font_size_pt: activeMeta.default_style.font_size_pt })}
         />
         <SliderRow
           label="行高"
@@ -234,33 +249,37 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           step={0.02}
           unit=""
           onChange={(v) => updateStyle({ line_height: v }, false)}
+          onReset={() => updateStyle({ line_height: activeMeta.default_style.line_height })}
         />
         <SliderRow
           label="上边距"
           value={doc.style.margin_top_mm}
-          min={8.0}
-          max={20.0}
+          min={7.5}
+          max={22.0}
           step={0.5}
           unit="mm"
           onChange={(v) => updateStyle({ margin_top_mm: v }, false)}
+          onReset={() => updateStyle({ margin_top_mm: activeMeta.default_style.margin_top_mm })}
         />
         <SliderRow
           label="下边距"
           value={doc.style.margin_bottom_mm}
-          min={8.0}
-          max={20.0}
+          min={7.5}
+          max={22.0}
           step={0.5}
           unit="mm"
           onChange={(v) => updateStyle({ margin_bottom_mm: v }, false)}
+          onReset={() => updateStyle({ margin_bottom_mm: activeMeta.default_style.margin_bottom_mm })}
         />
         <SliderRow
           label="左右边距"
           value={doc.style.margin_x_mm}
-          min={9.5}
+          min={9.0}
           max={22.0}
           step={0.5}
           unit="mm"
           onChange={(v) => updateStyle({ margin_x_mm: v }, false)}
+          onReset={() => updateStyle({ margin_x_mm: activeMeta.default_style.margin_x_mm })}
         />
         <SliderRow
           label="模块间距"
@@ -270,6 +289,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           step={0.5}
           unit="px"
           onChange={(v) => updateStyle({ section_gap_px: v }, false)}
+          onReset={() => updateStyle({ section_gap_px: activeMeta.default_style.section_gap_px })}
         />
         <SliderRow
           label="条目间距"
@@ -279,6 +299,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           step={0.5}
           unit="px"
           onChange={(v) => updateStyle({ entry_gap_px: v }, false)}
+          onReset={() => updateStyle({ entry_gap_px: activeMeta.default_style.entry_gap_px })}
         />
       </div>
 
@@ -360,6 +381,7 @@ interface SliderRowProps {
   step: number;
   unit: string;
   onChange: (value: number) => void;
+  onReset?: () => void;
 }
 
 const SliderRow: React.FC<SliderRowProps> = ({
@@ -370,14 +392,26 @@ const SliderRow: React.FC<SliderRowProps> = ({
   step,
   unit,
   onChange,
+  onReset,
 }) => (
   <div>
     <div className="mb-1 flex items-center justify-between text-[11px]">
       <span className="text-slate-600">{label}</span>
-      <span className="font-mono text-slate-800">
-        {Number.isInteger(step) ? value : value.toFixed(step < 0.1 ? 2 : 1)}
-        {unit}
-      </span>
+      <div className="flex items-center gap-1.5">
+        <span className="font-mono text-slate-800">
+          {Number.isInteger(step) ? value : value.toFixed(step < 0.1 ? 2 : 1)}
+          {unit}
+        </span>
+        {onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="rounded border border-slate-200 px-1.5 py-0.2 text-[9.5px] text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+          >
+            重置
+          </button>
+        )}
+      </div>
     </div>
     <input
       type="range"

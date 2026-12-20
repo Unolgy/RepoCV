@@ -5,6 +5,11 @@ import minimalAtsCss from "../../../shared/templates/minimal-ats.css?raw";
 import academicLatexCss from "../../../shared/templates/academic-latex.css?raw";
 import modernSidebarCss from "../../../shared/templates/modern-sidebar.css?raw";
 import freshTealCss from "../../../shared/templates/fresh-teal.css?raw";
+import coralTimelineCss from "../../../shared/templates/coral-timeline.css?raw";
+import skyBannerCss from "../../../shared/templates/sky-banner.css?raw";
+import slateIconBarCss from "../../../shared/templates/slate-icon-bar.css?raw";
+import emeraldLineCss from "../../../shared/templates/emerald-line.css?raw";
+import navyClassicPhotoCss from "../../../shared/templates/navy-classic-photo.css?raw";
 import type { CSSProperties } from "react";
 import type { StyleConfig, TemplateId } from "../types/resume";
 import type { TemplateMeta } from "../types/template";
@@ -17,6 +22,11 @@ const CSS_MAP: Record<TemplateId, string> = {
   "academic-latex": academicLatexCss,
   "modern-sidebar": modernSidebarCss,
   "fresh-teal": freshTealCss,
+  "coral-timeline": coralTimelineCss,
+  "sky-banner": skyBannerCss,
+  "slate-icon-bar": slateIconBarCss,
+  "emerald-line": emeraldLineCss,
+  "navy-classic-photo": navyClassicPhotoCss,
 };
 
 export function ensureTemplateStylesInjected(): void {

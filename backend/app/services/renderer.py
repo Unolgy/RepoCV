@@ -350,7 +350,25 @@ def _render_module(
 
 def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_photo: bool, photo_data_uri: str | None) -> str:
     b = doc.basics
-    row1 = [p for p in (f"电话：{b.phone}" if b.phone else "", f"邮箱：{b.email}" if b.email else "", b.location, b.status_line) if p]
+    extra_parts = [
+        f"{ef.label}：{ef.display}" if ef.label else ef.display
+        for ef in (b.extra_fields or [])
+        if ef.display.strip()
+    ]
+    row1 = [
+        p
+        for p in (
+            b.gender,
+            b.age,
+            b.political_status,
+            f"电话：{b.phone}" if b.phone else "",
+            f"邮箱：{b.email}" if b.email else "",
+            b.location,
+            b.status_line,
+            *extra_parts,
+        )
+        if p
+    ]
     row1_html = (
         '<div class="rc-meta-row">' + "".join(f"<span>{html.escape(part)}</span>" for part in row1) + "</div>"
         if row1
@@ -368,6 +386,7 @@ def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_phot
             row2_items.append(f"<span>{label}{html.escape(lk.display)}</span>")
     row2_html = f'<div class="rc-meta-row">{"".join(row2_items)}</div>' if row2_items else ""
     role_html = f'<span class="rc-role-badge">{html.escape(b.target_role)}</span>' if b.target_role else ""
+    tagline_html = f'<div class="rc-tagline">{html.escape(b.tagline)}</div>' if b.tagline else ""
     photo_html = _render_photo_box(style.show_photo, supports_photo, photo_data_uri)
     has_photo_cls = " rc-has-photo" if photo_html else ""
 
@@ -375,6 +394,7 @@ def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_phot
         f'<header class="rc-header{has_photo_cls}">'
         '<div class="rc-header-main">'
         f'<div class="rc-name-row"><h1 class="rc-name">{html.escape(b.name)}</h1>{role_html}</div>'
+        f"{tagline_html}"
         f'<div class="rc-meta-lines">{row1_html}{row2_html}</div>'
         "</div>"
         f"{photo_html}"
@@ -464,9 +484,13 @@ def render_resume_html(
         photo_html = _render_photo_box(active_style.show_photo, meta.supports_photo, photo_data_uri)
         side_photo_wrap = f'<div class="rc-side-photo-wrap">{photo_html}</div>' if photo_html else ""
         meta_items = []
-        for line in (b.location, b.phone, b.email, b.status_line):
+        for line in (b.gender, b.age, b.political_status, b.location, b.phone, b.email, b.status_line):
             if line:
                 meta_items.append(f"<div>{html.escape(line)}</div>")
+        for ef in (b.extra_fields or []):
+            if ef.display.strip():
+                lbl = f"{ef.label}：" if ef.label else ""
+                meta_items.append(f"<div>{html.escape(lbl + ef.display)}</div>")
         for lk in b.links:
             safe_url = sanitize_url(lk.url or lk.display)
             if safe_url:

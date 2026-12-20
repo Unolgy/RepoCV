@@ -8,7 +8,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.db.models import ResumeSnapshot, ResumeVersion
+from app.db.models import FactItem, ResumeSnapshot, ResumeVersion
 from app.db.session import get_db
 from app.schemas.resume import (
     LintReport,
@@ -140,6 +140,27 @@ def update_resume(
     row.document_json = doc.model_dump()
     row.unconfirmed_count = report.unconfirmed_count
     row.anti_slop_score = report.score
+
+    # 将顶部个人信息同步回个人资料库（profile.basics），保持两侧数据一致
+    b = doc.basics
+    profile_fact = db.query(FactItem).filter(FactItem.canonical_key == "profile.basics").first()
+    if profile_fact:
+        parts = [p for p in (b.name, b.gender, b.age, b.political_status, b.location, b.target_role, b.phone, b.email) if p]
+        profile_fact.title = f"个人基本信息 · {b.name}" if b.name else "个人基本信息"
+        profile_fact.content_json = {
+            "name": b.name,
+            "target_role": b.target_role,
+            "phone": b.phone,
+            "email": b.email,
+            "location": b.location,
+            "status_line": b.status_line,
+            "gender": b.gender,
+            "age": b.age,
+            "political_status": b.political_status,
+            "tagline": b.tagline,
+        }
+        profile_fact.source_excerpt = " · ".join(parts)
+
     db.commit()
     db.refresh(row)
     return _to_read_model(row)
@@ -261,6 +282,27 @@ def restore_snapshot(
     row.document_json = doc.model_dump()
     row.unconfirmed_count = report.unconfirmed_count
     row.anti_slop_score = report.score
+
+    # 将顶部个人信息同步回个人资料库（profile.basics），保持两侧数据一致
+    b = doc.basics
+    profile_fact = db.query(FactItem).filter(FactItem.canonical_key == "profile.basics").first()
+    if profile_fact:
+        parts = [p for p in (b.name, b.gender, b.age, b.political_status, b.location, b.target_role, b.phone, b.email) if p]
+        profile_fact.title = f"个人基本信息 · {b.name}" if b.name else "个人基本信息"
+        profile_fact.content_json = {
+            "name": b.name,
+            "target_role": b.target_role,
+            "phone": b.phone,
+            "email": b.email,
+            "location": b.location,
+            "status_line": b.status_line,
+            "gender": b.gender,
+            "age": b.age,
+            "political_status": b.political_status,
+            "tagline": b.tagline,
+        }
+        profile_fact.source_excerpt = " · ".join(parts)
+
     db.commit()
     db.refresh(row)
     return _to_read_model(row)

@@ -37,3 +37,20 @@ export interface PdfExportResponse {
   verify: PdfVerifyReport;
   unconfirmed_override: boolean;
 }
+
+export interface TemplateRecognizeResponse {
+  matched_template_id: TemplateId;
+  matched_template_name: string;
+  extracted_accent_color: string;
+  style_config: StyleConfig;
+  detected_features: string[];
+  used_vlm: boolean;
+  preview_summary: string;
+}
+
+export interface CustomSavedTemplate {
+  id: string;
+  name: string;
+  style_config: StyleConfig;
+  created_at: string;
+}

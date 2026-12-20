@@ -182,6 +182,10 @@
   font-family: "Noto Serif SC", "Songti SC", "SimSun", "STSong", "Georgia", "Times New Roman", serif;
 }
 
+.repocv-doc[data-font="kaiti"] {
+  font-family: "KaiTi", "STKaiti", "FangSong", "Noto Serif SC", "Songti SC", serif;
+}
+
 .repocv-doc[data-font="mono_accent"] {
   font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
 }
@@ -359,6 +363,13 @@
   color: #ffffff;
 }
 
+.repocv-doc .rc-tagline {
+  font-size: calc(var(--rc-font-size) - 0.5pt);
+  color: var(--rc-muted);
+  margin-bottom: 4px;
+  font-style: normal;
+}
+
 .repocv-doc .rc-unconfirmed {
   display: inline;
   padding: 0 2px;
@@ -379,9 +390,10 @@
 }
 
 .repocv-doc .rc-clickable-active {
-  outline: 1.5px solid rgba(15, 110, 180, 0.45);
+  outline: 2px solid rgba(15, 110, 180, 0.78);
   outline-offset: 2px;
   border-radius: 3px;
+  background-color: rgba(15, 110, 180, 0.06);
 }
 
 /* 打印时移除工作台交互态与背景阴影 */
