@@ -1,0 +1,26 @@
+[project]
+name = "repocv-backend"
+version = "0.1.0"
+description = "RepoCV（码历）本地优先 AI 智能简历工作台后端服务"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "sqlalchemy>=2.0.30",
+    "pydantic>=2.7.0",
+    "pymupdf>=1.24.0",
+    "python-docx>=1.1.0",
+    "pillow>=10.0.0",
+    "playwright>=1.45.0",
+    "cryptography>=42.0.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

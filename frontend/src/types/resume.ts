@@ -1,0 +1,192 @@
+export type TemplateId =
+  | "classic-blue"
+  | "minimal-ats"
+  | "academic-latex"
+  | "modern-sidebar"
+  | "fresh-teal";
+
+export type ModuleType =
+  | "summary"
+  | "education"
+  | "skills"
+  | "experience"
+  | "projects"
+  | "awards"
+  | "certifications"
+  | "custom";
+
+export interface ResumeLink {
+  label: string;
+  display: string;
+  url: string;
+}
+
+export interface ResumeBasics {
+  name: string;
+  target_role: string;
+  phone: string;
+  email: string;
+  location: string;
+  status_line: string;
+  links: ResumeLink[];
+  photo_asset_id: string | null;
+  fact_refs: string[];
+}
+
+export interface BulletItem {
+  id: string;
+  text: string;
+  fact_refs: string[];
+  has_unconfirmed: boolean;
+  slop_warnings: string[];
+}
+
+export interface ResumeEntryItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  role: string;
+  date_range: string;
+  school: string;
+  tags: string[];
+  major: string;
+  degree: string;
+  detail: string;
+  category: string;
+  skills_text: string;
+  link_display: string;
+  link_url: string;
+  summary: string;
+  bullets: BulletItem[];
+  fact_refs: string[];
+}
+
+export interface ResumeModule {
+  id: string;
+  type: ModuleType;
+  title: string;
+  visible: boolean;
+  order: number;
+  content: string;
+  fact_refs: string[];
+  items: ResumeEntryItem[];
+}
+
+export interface StyleConfig {
+  template_id: TemplateId;
+  accent_color: string;
+  font_size_pt: number;
+  line_height: number;
+  margin_top_mm: number;
+  margin_bottom_mm: number;
+  margin_x_mm: number;
+  section_gap_px: number;
+  entry_gap_px: number;
+  show_photo: boolean;
+}
+
+export interface ResumeDocument {
+  schema_version: string;
+  basics: ResumeBasics;
+  modules: ResumeModule[];
+  style: StyleConfig;
+}
+
+export interface ResumeVersionSummary {
+  id: string;
+  title: string;
+  slug: string;
+  parent_version_id: string | null;
+  target_role: string;
+  target_pages: number;
+  is_master: boolean;
+  template_id: TemplateId;
+  unconfirmed_count: number;
+  anti_slop_score: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResumeVersion {
+  id: string;
+  title: string;
+  slug: string;
+  parent_version_id: string | null;
+  target_role: string;
+  target_pages: number;
+  is_master: boolean;
+  template_id: TemplateId;
+  style_config_json: StyleConfig;
+  document_json: ResumeDocument;
+  unconfirmed_count: number;
+  anti_slop_score: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResumeSnapshot {
+  id: string;
+  resume_id: string;
+  label: string;
+  template_id: TemplateId;
+  created_at: string;
+}
+
+export interface ResumeImportPayload {
+  title: string;
+  target_role: string;
+  target_pages: number;
+  document: ResumeDocument;
+  style?: StyleConfig;
+}
+
+export type LintCategory =
+  | "unconfirmed"
+  | "code_leak"
+  | "inflated_metric"
+  | "ai_buzzword"
+  | "orphan_line";
+
+export type LintSeverity = "error" | "warning" | "info";
+
+export interface LintIssue {
+  category: LintCategory;
+  severity: LintSeverity;
+  module_id: string;
+  entry_id: string;
+  bullet_id: string;
+  matched_text: string;
+  message: string;
+  suggestion: string;
+}
+
+export interface LintReport {
+  score: number;
+  unconfirmed_count: number;
+  error_count: number;
+  warning_count: number;
+  info_count: number;
+  issues: LintIssue[];
+}
+
+export interface L2TrimCandidate {
+  module_id: string;
+  entry_id: string;
+  bullet_id: string;
+  current_text: string;
+  reason: string;
+  char_count: number;
+}
+
+export interface SmartOnePagePlan {
+  current_height_mm: number;
+  target_height_mm: number;
+  overflow_mm: number;
+  fits_target: boolean;
+  estimated_saved_mm: number;
+  projected_height_mm: number;
+  projected_fits: boolean;
+  recommended_style: StyleConfig;
+  adjustments: string[];
+  l2_candidates: L2TrimCandidate[];
+}

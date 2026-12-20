@@ -1,0 +1,200 @@
+/*
+ * 模板 2：极简 ATS 单栏大厂风（minimal-ats）
+ * 特点：纯单栏、无多余色块背景、清晰细线分节，机器解析（ATS）高度友好。
+ */
+
+.repocv-doc[data-template="minimal-ats"] .rc-header {
+  text-align: center;
+  border-bottom: 1.5px solid var(--rc-accent);
+  padding-bottom: 8px;
+  margin-bottom: calc(var(--rc-section-gap) + 2px);
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-name-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 5px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-name {
+  font-size: calc(var(--rc-font-size) + 11.5pt);
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  color: #111827;
+  line-height: 1.15;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-role-badge {
+  font-size: calc(var(--rc-font-size) + 0.3pt);
+  font-weight: 500;
+  color: #374151;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-meta-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: calc(var(--rc-font-size) - 0.5pt);
+  color: #374151;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-meta-row > span:not(:last-child)::after {
+  content: "|";
+  margin-left: 12px;
+  color: #cbd5e1;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-sec-title {
+  border-bottom: 1px solid #9ca3af;
+  padding-bottom: 2px;
+  margin-bottom: 5.5px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-sec-title > span {
+  font-size: calc(var(--rc-font-size) + 0.8pt);
+  font-weight: 700;
+  color: var(--rc-accent);
+  letter-spacing: 1px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-summary {
+  font-size: calc(var(--rc-font-size) - 0.1pt);
+  color: #1f2937;
+  text-align: justify;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-item {
+  margin-bottom: 3.5px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-school {
+  font-weight: 700;
+  color: #111827;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-tag {
+  font-size: calc(var(--rc-font-size) - 1pt);
+  color: #4b5563;
+  margin-left: 6px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-major {
+  margin-left: 8px;
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-edu-detail {
+  font-size: calc(var(--rc-font-size) - 0.35pt);
+  color: #374151;
+  margin-top: 1px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-skill-list li {
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-skill-list strong {
+  color: #111827;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2.5px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-title {
+  font-weight: 700;
+  font-size: calc(var(--rc-font-size) + 0.35pt);
+  color: #111827;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-role {
+  font-weight: 600;
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: #374151;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-link {
+  font-size: calc(var(--rc-font-size) - 1pt);
+  color: #374151;
+  text-decoration: underline;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-entry-summary {
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: #4b5563;
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-bullets li {
+  position: relative;
+  padding-left: 12px;
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+  text-align: justify;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-bullets li::before {
+  content: "▪";
+  position: absolute;
+  left: 1px;
+  top: 0;
+  color: #4b5563;
+  font-size: calc(var(--rc-font-size) - 1pt);
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-compact-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+}

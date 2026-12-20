@@ -1,0 +1,193 @@
+/*
+ * RepoCV SSOT 基础 A4 排版契约与作用域隔离样式
+ * 所有规则严格限定在 .repocv-doc 内，严禁污染工作台全局 Tailwind 样式。
+ */
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+.repocv-print-body {
+  margin: 0;
+  padding: 0;
+  background: #e5e7eb;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+}
+
+.repocv-doc,
+.repocv-doc *,
+.repocv-doc *::before,
+.repocv-doc *::after {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.repocv-doc {
+  --rc-accent: #0f6eb4;
+  --rc-accent-soft: #eaf4fc;
+  --rc-accent-bar: #e6f2fa;
+  --rc-accent-border: #bddaf0;
+  --rc-ink: #111827;
+  --rc-ink-secondary: #374151;
+  --rc-muted: #64748b;
+  --rc-line: #d1d5db;
+  --rc-bg-band: #f8fafc;
+  --rc-font-size: 9.4pt;
+  --rc-line-height: 1.42;
+  --rc-pad-top: 11.5mm;
+  --rc-pad-bottom: 10.5mm;
+  --rc-pad-x: 13.5mm;
+  --rc-section-gap: 9px;
+  --rc-entry-gap: 7px;
+
+  color: var(--rc-ink);
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  font-size: var(--rc-font-size);
+  line-height: var(--rc-line-height);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.repocv-doc h1,
+.repocv-doc h2,
+.repocv-doc h3,
+.repocv-doc p,
+.repocv-doc ul,
+.repocv-doc li {
+  margin: 0;
+  padding: 0;
+}
+
+.repocv-doc ul {
+  list-style: none;
+}
+
+.repocv-doc a {
+  color: var(--rc-accent);
+  text-decoration: none;
+}
+
+.repocv-doc a:hover {
+  text-decoration: underline;
+}
+
+.repocv-doc .rc-page {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: var(--rc-pad-top) var(--rc-pad-x) var(--rc-pad-bottom);
+  background: #ffffff;
+  position: relative;
+}
+
+.repocv-doc .rc-section {
+  margin-bottom: var(--rc-section-gap);
+  break-inside: avoid;
+}
+
+.repocv-doc .rc-section:last-child {
+  margin-bottom: 0;
+}
+
+.repocv-doc .rc-section.rc-allow-break {
+  break-inside: auto;
+}
+
+.repocv-doc .rc-entry {
+  margin-bottom: var(--rc-entry-gap);
+  break-inside: avoid;
+}
+
+.repocv-doc .rc-entry:last-child {
+  margin-bottom: 0;
+}
+
+.repocv-doc .rc-date {
+  font-size: calc(var(--rc-font-size) - 0.6pt);
+  color: var(--rc-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.repocv-doc .rc-photo-box {
+  width: 24mm;
+  height: 33.6mm;
+  border: 1px solid var(--rc-line);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rc-muted);
+  font-size: 7.8pt;
+}
+
+.repocv-doc .rc-photo-box.rc-photo-empty {
+  border-style: dashed;
+}
+
+.repocv-doc .rc-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.repocv-doc .rc-unconfirmed {
+  display: inline;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.repocv-doc .rc-clickable {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background-color 140ms ease;
+}
+
+.repocv-doc .rc-clickable:hover {
+  background-color: rgba(15, 110, 180, 0.045);
+}
+
+.repocv-doc .rc-clickable-active {
+  outline: 1.5px solid rgba(15, 110, 180, 0.45);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* 打印时移除工作台交互态与背景阴影 */
+@media print {
+  .repocv-print-body {
+    background: #ffffff;
+  }
+
+  .repocv-doc .rc-page {
+    margin: 0;
+    box-shadow: none;
+    width: 210mm;
+    min-height: 297mm;
+  }
+
+  .repocv-doc .rc-photo-box.rc-photo-empty {
+    display: none;
+  }
+
+  .repocv-doc .rc-clickable:hover,
+  .repocv-doc .rc-clickable-active {
+    background-color: transparent;
+    outline: none;
+  }
+
+  .repocv-doc .rc-no-print {
+    display: none !important;
+  }
+}

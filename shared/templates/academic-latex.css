@@ -1,0 +1,231 @@
+/*
+ * 模板 3：学术工程 LaTeX 衬线风（academic-latex）
+ * 特点：经典衬线体、黑色细实线分节、加粗日期与两端对齐，适合算法、科研及海外技术岗。
+ */
+
+.repocv-doc[data-template="academic-latex"] {
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", "STSong", "Georgia", "Times New Roman", serif;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-header {
+  margin-bottom: calc(var(--rc-section-gap) + 1px);
+  border-bottom: 1.25px solid #111827;
+  padding-bottom: 7px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-name-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 4px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-name {
+  font-size: calc(var(--rc-font-size) + 13pt);
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: 0.4px;
+  line-height: 1.1;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-role-badge {
+  font-size: calc(var(--rc-font-size) + 0.1pt);
+  font-style: italic;
+  color: #374151;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-meta-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: calc(var(--rc-font-size) - 0.35pt);
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-meta-row > span:not(:last-child)::after {
+  content: "·";
+  margin-left: 12px;
+  color: #9ca3af;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-meta-row a {
+  text-decoration: underline;
+  color: var(--rc-accent);
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-sec-title {
+  border-bottom: 1.1px solid #111827;
+  padding-bottom: 1.5px;
+  margin-bottom: 5.5px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-sec-title > span {
+  font-size: calc(var(--rc-font-size) + 1.1pt);
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: 0.6px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-summary {
+  font-size: calc(var(--rc-font-size) - 0.1pt);
+  color: #1f2937;
+  text-align: justify;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-item {
+  margin-bottom: 3.5px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-school {
+  font-weight: 700;
+  color: #111827;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-tag {
+  font-size: calc(var(--rc-font-size) - 0.9pt);
+  color: #374151;
+  font-style: italic;
+  margin-left: 5px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-major {
+  margin-left: 8px;
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-detail {
+  font-size: calc(var(--rc-font-size) - 0.35pt);
+  color: #374151;
+  padding-left: 12px;
+  position: relative;
+  margin-top: 1px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-edu-detail::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-date {
+  font-weight: 700;
+  color: #111827;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-skill-list li {
+  padding-left: 12px;
+  position: relative;
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-skill-list li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-title {
+  font-weight: 700;
+  font-size: calc(var(--rc-font-size) + 0.3pt);
+  color: #111827;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-role {
+  font-style: italic;
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: #374151;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-link {
+  font-size: calc(var(--rc-font-size) - 0.9pt);
+  color: var(--rc-accent);
+  text-decoration: underline;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-entry-summary {
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: #374151;
+  font-style: italic;
+  margin-bottom: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 1.8px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-bullets li {
+  position: relative;
+  padding-left: 12px;
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+  text-align: justify;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-bullets li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-compact-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-left: 12px;
+  position: relative;
+  font-size: calc(var(--rc-font-size) - 0.15pt);
+  color: #1f2937;
+}
+
+.repocv-doc[data-template="academic-latex"] .rc-compact-list li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+}
