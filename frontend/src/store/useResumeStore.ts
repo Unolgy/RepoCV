@@ -168,6 +168,7 @@ export interface ResumeState {
   resizeInlineImage: (src: string, widthPx: number | null) => void;
   reorderBasicsMeta: (fromKey: string, toKey: string) => void;
   resetBasicsMetaOrder: () => void;
+  applyExternalDocument: (nextDoc: ResumeDocument) => void;
 }
 
 export const useResumeStore = create<ResumeState>((set, get) => {
@@ -739,6 +740,18 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       get().updateDocument((draft) => {
         draft.basics.meta_order = [];
       }, true);
+    },
+
+    applyExternalDocument: (nextDoc) => {
+      const cur = get().document;
+      set({
+        document: cloneDoc(nextDoc),
+        past: cur ? [...get().past, cloneDoc(cur)].slice(-MAX_HISTORY) : get().past,
+        future: [],
+        saveStatus: "saved",
+      });
+      void get().refreshLint();
+      void useVaultStore.getState().loadVault().catch(() => {});
     },
   };
 });

@@ -33,6 +33,8 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const [target, setTarget] = useState("");
   const [includePrivate, setIncludePrivate] = useState(true);
   const [useGhCli, setUseGhCli] = useState(false);
+  const [autoInsert, setAutoInsert] = useState(true);
+  const [autoInsertTip, setAutoInsertTip] = useState("");
   const [maxTokens, setMaxTokens] = useState(12000);
 
   const [repos, setRepos] = useState<GitRepo[]>([]);
@@ -133,6 +135,15 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           setProgressText("仓库解析已完成");
           const [freshRepos] = await Promise.all([api.listGitRepos(), loadVault()]);
           setRepos(freshRepos);
+          if (autoInsert) {
+            const newlyDone = freshRepos.filter(
+              (r) => selectedIds.includes(r.id) && r.deep_read_status === "done"
+            );
+            const count = insertReposDedup(newlyDone);
+            if (count > 0) {
+              setAutoInsertTip(`已自动将 ${count} 个解析好的仓库项目写入当前简历（支持 Ctrl+Z 撤销）`);
+            }
+          }
           setStep(3);
         },
         (errPayload) => {
@@ -145,11 +156,11 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
     }
   };
 
-  const handleInsertRepoProject = (repo: GitRepo) => {
+  const buildRepoEntry = (repo: GitRepo): ResumeEntryItem => {
     const ev = repo.evidence_json || {};
-    const nid = `it_git_${Date.now().toString(36)}`;
+    const nid = `it_git_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     const bulletsRaw = Array.isArray(ev.star_bullets) ? ev.star_bullets : [];
-    const entry: ResumeEntryItem = {
+    return {
       id: nid,
       title: String(ev.project_name || repo.full_name.split("/").pop() || repo.full_name),
       subtitle: "",
@@ -168,15 +179,49 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
       bullets: bulletsRaw.map((text, idx) => ({
         id: `b_${nid}_${idx}`,
         text: String(text),
-        fact_refs: [],
+        fact_refs: [repo.id],
         has_unconfirmed: String(text).includes("【待确认】"),
         slop_warnings: [],
       })),
-      fact_refs: [],
+      fact_refs: [repo.id],
     };
-    insertEntryFromFact("projects", entry, repo.id);
+  };
+
+  const insertReposDedup = (targets: GitRepo[]): number => {
+    const doc = useResumeStore.getState().document;
+    const existingItems = doc?.modules.find((m) => m.type === "projects")?.items || [];
+    let added = 0;
+    for (const repo of targets) {
+      const entry = buildRepoEntry(repo);
+      const normUrl = (entry.link_url || "").toLowerCase().replace(/\/$/, "");
+      const normTitle = entry.title.trim().toLowerCase();
+      const dup = existingItems.some(
+        (it) =>
+          (normUrl && (it.link_url || "").toLowerCase().replace(/\/$/, "") === normUrl) ||
+          it.title.trim().toLowerCase() === normTitle
+      );
+      if (!dup) {
+        insertEntryFromFact("projects", entry, repo.id);
+        added += 1;
+      }
+    }
+    return added;
+  };
+
+  const handleInsertRepoProject = (repo: GitRepo) => {
+    insertEntryFromFact("projects", buildRepoEntry(repo), repo.id);
     setLeftTab("editor");
     onClose();
+  };
+
+  const handleInsertAllDone = () => {
+    const count = insertReposDedup(deepReadDoneRepos);
+    setAutoInsertTip(
+      count > 0
+        ? `已将 ${count} 个新项目写入当前简历`
+        : "所选项目均已在当前简历中，无需重复插入"
+    );
+    setLeftTab("editor");
   };
 
   const deepReadDoneRepos = repos.filter((r) => r.deep_read_status === "done");
@@ -290,10 +335,10 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     onChange={(e) => setTarget(e.target.value)}
                     placeholder={
                       provider === "local"
-                        ? "输入单仓库或代码父目录路径，例如 D:\\AI 或 /mnt/d/AI"
+                        ? "输入单仓库或代码父目录路径，例如 D:\\AI\\RepoCV 或 /mnt/d/AI"
                         : provider === "github"
-                        ? "输入 GitHub 用户名或组织名"
-                        : "输入 Gitee 用户名"
+                        ? "输入单个仓库链接（https://github.com/owner/repo）、owner/repo 或用户名"
+                        : "输入单个仓库链接（https://gitee.com/owner/repo）、owner/repo 或用户名"
                     }
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0f6eb4]"
                   />
@@ -322,6 +367,15 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={autoInsert}
+                      onChange={(e) => setAutoInsert(e.target.checked)}
+                      className="rounded border-slate-300 text-[#0f6eb4]"
+                    />
+                    解析后自动写入简历
+                  </label>
                   <label className="text-[11px] text-slate-500">
                     单仓读取上限
                     <select
@@ -453,12 +507,42 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           {step === 3 && (
             <div className="space-y-3">
               {doneSummary && (
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                  <span>
-                    解析完成：已分析 {String(doneSummary.repos_succeeded ?? 0)} 个仓库，提取{" "}
-                    {String(doneSummary.facts_created ?? 0)} 条项目记录。
-                  </span>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>
+                      解析完成：已分析 {String(doneSummary.repos_succeeded ?? 0)} 个仓库，提取{" "}
+                      {String(doneSummary.facts_created ?? 0)} 条项目记录。
+                    </span>
+                  </div>
+                  {deepReadDoneRepos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleInsertAllDone}
+                      className="shrink-0 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
+                    >
+                      一键全部写入当前简历
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!doneSummary && deepReadDoneRepos.length > 0 && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleInsertAllDone}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b]"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    一键全部写入当前简历
+                  </button>
+                </div>
+              )}
+
+              {autoInsertTip && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-[#0f6eb4]">
+                  {autoInsertTip}
                 </div>
               )}
 

@@ -104,9 +104,18 @@ export interface CopilotPatchProposal {
   reason: string;
 }
 
+export interface CopilotDocumentUpdate {
+  added_title: string;
+  bullet_count: number;
+  repo_name: string;
+  synthesis_mode: string;
+  action: "inserted" | "updated";
+}
+
 export interface CopilotChatMessage {
   role: "user" | "assistant";
   content: string;
   citations?: CopilotCitation[];
   patch?: CopilotPatchProposal;
+  documentUpdate?: CopilotDocumentUpdate;
 }

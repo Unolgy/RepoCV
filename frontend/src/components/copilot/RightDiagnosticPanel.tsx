@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -8,11 +8,13 @@ import {
   Minimize2,
   RefreshCw,
   Send,
+  Settings,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
+import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { CopilotChatMessage, L2TrimDiffItem } from "../../types/career";
 import type { SmartOnePagePlan } from "../../types/resume";
@@ -24,10 +26,14 @@ export const RightDiagnosticPanel: React.FC = () => {
   const refreshLint = useResumeStore((s) => s.refreshLint);
   const updateStyle = useResumeStore((s) => s.updateStyle);
   const updateDocument = useResumeStore((s) => s.updateDocument);
+  const applyExternalDocument = useResumeStore((s) => s.applyExternalDocument);
   const setTargetPages = useResumeStore((s) => s.setTargetPages);
+  const loadVault = useVaultStore((s) => s.loadVault);
 
   const metrics = useWorkbenchStore((s) => s.metrics);
   const focusItem = useWorkbenchStore((s) => s.focusItem);
+  const activeModal = useWorkbenchStore((s) => s.activeModal);
+  const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
 
   const [tab, setTab] = useState<"diag" | "copilot">("diag");
   const [plan, setPlan] = useState<SmartOnePagePlan | null>(null);
@@ -35,16 +41,43 @@ export const RightDiagnosticPanel: React.FC = () => {
   const [l2Diffs, setL2Diffs] = useState<L2TrimDiffItem[]>([]);
   const [l2Loading, setL2Loading] = useState(false);
 
+  // AI 模型就绪状态检测
+  const [modelStatus, setModelStatus] = useState<{
+    checked: boolean;
+    ready: boolean;
+    model: string;
+  }>({ checked: false, ready: false, model: "" });
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getSettings()
+      .then((res) => {
+        if (cancelled) return;
+        const isLocal = /localhost|127\.0\.0\.1/.test(res.llm_text.base_url || "");
+        const ready = Boolean(res.llm_text.base_url && res.llm_text.model && (res.llm_text.has_api_key || isLocal));
+        setModelStatus({ checked: true, ready, model: res.llm_text.model || "" });
+      })
+      .catch(() => {
+        if (!cancelled) setModelStatus({ checked: true, ready: false, model: "" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal]);
+
   // AI 助手对话状态
   const [messages, setMessages] = useState<CopilotChatMessage[]>([
     {
       role: "assistant",
-      content: "我可以帮你检查简历内容、优化项目描述，或者帮你把简历调整到合适页数。",
+      content:
+        "我可以帮你检查简历内容、优化项目描述、调整到合适页数；也可以直接发我本地仓库路径或 GitHub 链接，我会自动读取并写入项目经历。",
     },
   ]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!activeVersion || !doc) return null;
 
@@ -121,6 +154,25 @@ export const RightDiagnosticPanel: React.FC = () => {
               copy[copy.length - 1] = { ...copy[copy.length - 1], patch };
               return copy;
             });
+          },
+          onDocumentUpdated: (payload) => {
+            applyExternalDocument(payload.document_json);
+            void loadVault();
+            setMessages((prev) => {
+              const copy = [...prev];
+              copy[copy.length - 1] = {
+                ...copy[copy.length - 1],
+                documentUpdate: {
+                  added_title: payload.added_title,
+                  bullet_count: payload.bullet_count,
+                  repo_name: payload.repo_name,
+                  synthesis_mode: payload.synthesis_mode,
+                  action: payload.action,
+                },
+              };
+              return copy;
+            });
+            chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
           },
           onDone: () => {
             setStreaming(false);
@@ -385,6 +437,32 @@ export const RightDiagnosticPanel: React.FC = () => {
       ) : (
         /* AI 助手 SSE 流式对话面板 */
         <div className="flex flex-1 flex-col overflow-hidden">
+          {/* 当前文本模型状态条 */}
+          {modelStatus.checked && (
+            <div
+              className={`flex shrink-0 items-center justify-between gap-2 border-b px-2.5 py-1.5 text-[10.5px] ${
+                modelStatus.ready
+                  ? "border-emerald-100 bg-emerald-50/70 text-emerald-800"
+                  : "border-amber-100 bg-amber-50/80 text-amber-800"
+              }`}
+              data-testid="copilot-model-status"
+            >
+              <span className="truncate">
+                {modelStatus.ready
+                  ? `模型就绪：${modelStatus.model}`
+                  : "未配置 AI 模型（读仓将用本地代码提炼）"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveModal("settings")}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded border border-current/25 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium hover:bg-white"
+              >
+                <Settings className="h-2.5 w-2.5" />
+                {modelStatus.ready ? "切换" : "去设置"}
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-1.5 border-b border-slate-100 p-2.5">
             {["检查简历常见问题", "怎么压缩为一页", "检查数据是否真实"].map((quick) => (
               <button
@@ -396,6 +474,16 @@ export const RightDiagnosticPanel: React.FC = () => {
                 {quick}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setInput("帮我读取仓库 /mnt/d/AI/RepoCV 并自动写入项目经历");
+                chatInputRef.current?.focus();
+              }}
+              className="rounded-full border border-[#0f6eb4]/35 bg-sky-50 px-2.5 py-0.5 text-[10.5px] font-medium text-[#0f6eb4] hover:bg-sky-100/70"
+            >
+              读取仓库并写入简历
+            </button>
           </div>
 
           <div className="flex-1 space-y-3 overflow-y-auto p-3 rc-scroll">
@@ -420,6 +508,24 @@ export const RightDiagnosticPanel: React.FC = () => {
                         来源：{c.title.slice(0, 14)}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {m.documentUpdate && (
+                  <div
+                    className="mt-2 flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[10.5px] text-emerald-800"
+                    data-testid="copilot-doc-updated"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <div>
+                      <div className="font-semibold">
+                        已自动{m.documentUpdate.action === "updated" ? "更新" : "写入"}当前简历 ·{" "}
+                        {m.documentUpdate.added_title}
+                      </div>
+                      <div className="text-[10px] text-emerald-700">
+                        共 {m.documentUpdate.bullet_count} 条要点 · 来源 {m.documentUpdate.repo_name}（支持 Ctrl+Z 撤销）
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -456,9 +562,10 @@ export const RightDiagnosticPanel: React.FC = () => {
             className="flex shrink-0 items-center gap-1.5 border-t border-slate-200 p-2.5"
           >
             <input
+              ref={chatInputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="输入问题，例如：帮我精简第一段项目经历..."
+              placeholder="提问，或贴入 GitHub 链接 / 本地仓库路径自动写入..."
               className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] focus:bg-white"
             />
             <button

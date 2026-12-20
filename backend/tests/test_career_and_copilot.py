@@ -134,3 +134,54 @@ def test_copilot_rewrite_l2_diff_and_sse_stream(client: TestClient) -> None:
     assert "event: evidence_citation" in full_text
     assert "event: token" in full_text
     assert "event: done" in full_text
+
+
+def test_copilot_reads_local_repo_and_writes_to_resume(client: TestClient, tmp_path) -> None:
+    import subprocess
+
+    repo_dir = tmp_path / "MiniAgentDemo"
+    (repo_dir / "src").mkdir(parents=True)
+    (repo_dir / "README.md").write_text(
+        "# MiniAgentDemo\n基于 FastAPI 与 Redis 的轻量任务调度与检索服务。\n",
+        encoding="utf-8",
+    )
+    (repo_dir / "package.json").write_text(
+        '{"name": "mini-agent-demo", "dependencies": {"react": "^19.0.0", "vite": "^6.0.0"}}',
+        encoding="utf-8",
+    )
+    (repo_dir / "src" / "main.py").write_text(
+        "def run_pipeline():\n    return 'ok'\n" * 40,
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", str(repo_dir)], check=True, capture_output=True)
+
+    # 备份原始简历以便测试后无损还原
+    original = client.get("/api/v1/resumes/res_one_page_ai").json()["document_json"]
+    try:
+        with client.stream(
+            "POST",
+            "/api/v1/copilot/chat/stream",
+            json={
+                "resume_id": "res_one_page_ai",
+                "message": f"帮我读取本地仓库 {repo_dir} 并自动写入项目经历",
+            },
+        ) as resp:
+            assert resp.status_code == 200
+            stream_body = "".join(resp.iter_text())
+
+        assert "event: document_updated" in stream_body
+        assert "MiniAgentDemo" in stream_body
+        assert "event: done" in stream_body
+
+        updated = client.get("/api/v1/resumes/res_one_page_ai").json()["document_json"]
+        proj_mod = next(m for m in updated["modules"] if m["type"] == "projects")
+        assert any(it["title"] == "MiniAgentDemo" for it in proj_mod["items"])
+    finally:
+        client.put("/api/v1/resumes/res_one_page_ai", json={"document_json": original})
+        from app.db.models import FactItem, GitRepository
+        from app.db.session import SessionLocal
+
+        with SessionLocal() as db:
+            db.query(FactItem).filter(FactItem.title.contains("MiniAgentDemo")).delete(synchronize_session=False)
+            db.query(GitRepository).filter(GitRepository.full_name.contains("MiniAgentDemo")).delete(synchronize_session=False)
+            db.commit()

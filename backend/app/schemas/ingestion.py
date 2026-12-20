@@ -119,9 +119,14 @@ class ScanJobRead(BaseModel):
 
 
 class ConnectionTestRequest(BaseModel):
-    """配置分区连通性测试请求。"""
+    """配置分区连通性测试请求（可选携带未保存表单值进行即时测试）。"""
 
     section: Literal["llm_text", "llm_vision", "git_github", "git_gitee"]
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    token: str | None = None
+    use_gh_cli: bool | None = None
 
 
 class ConnectionTestResponse(BaseModel):

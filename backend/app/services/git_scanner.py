@@ -362,9 +362,26 @@ def run_git_inventory(
             headers["Authorization"] = f"Bearer {token}"
 
         clean_target = target.strip().strip("/")
+        gh_url_m = re.match(r"^https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+)", clean_target, re.I)
+        gh_slug_m = re.match(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", clean_target)
+        single_gh = None
+        if gh_url_m:
+            single_gh = (gh_url_m.group(1), re.sub(r"\.git$", "", gh_url_m.group(2), flags=re.I))
+        elif gh_slug_m:
+            single_gh = (gh_slug_m.group(1), re.sub(r"\.git$", "", gh_slug_m.group(2), flags=re.I))
+
         repos_raw: list[dict[str, Any]] = []
         with httpx.Client(timeout=15.0) as client:
-            if token and include_private:
+            if single_gh:
+                r = client.get(
+                    f"https://api.github.com/repos/{single_gh[0]}/{single_gh[1]}",
+                    headers=headers,
+                )
+                if r.status_code == 200:
+                    repos_raw = [r.json()]
+                else:
+                    raise RuntimeError(f"无法读取 GitHub 仓库 {single_gh[0]}/{single_gh[1]}（HTTP {r.status_code}）。")
+            if not repos_raw and token and include_private:
                 resp = client.get(
                     "https://api.github.com/user/repos",
                     headers=headers,
@@ -448,27 +465,48 @@ def run_git_inventory(
                     "tier_reason": reason,
                 },
             )
+            if single_gh:
+                repo.selected_for_deep_read = True
             results.append(repo)
         db.commit()
         return sort_repos(results)
 
-    # Gitee 盘点
+    # Gitee 盘点（支持单仓 URL 或 owner/repo 直达）
     cfg = load_setting_dict(db, "git_gitee")
     token = str(cfg.get("token", "")).strip()
     clean_target = target.strip().strip("/")
+    gt_url_m = re.match(r"^https?://(?:www\.)?gitee\.com/([^/\s]+)/([^/\s#?]+)", clean_target, re.I)
+    gt_slug_m = re.match(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", clean_target)
+    single_gt = None
+    if gt_url_m:
+        single_gt = (gt_url_m.group(1), re.sub(r"\.git$", "", gt_url_m.group(2), flags=re.I))
+    elif gt_slug_m:
+        single_gt = (gt_slug_m.group(1), re.sub(r"\.git$", "", gt_slug_m.group(2), flags=re.I))
+
     params: dict[str, Any] = {"per_page": 100, "sort": "updated"}
     if token:
         params["access_token"] = token
     with httpx.Client(timeout=15.0) as client:
-        endpoint = (
-            "https://gitee.com/api/v5/user/repos"
-            if (token and include_private and not clean_target)
-            else f"https://gitee.com/api/v5/users/{clean_target}/repos"
-        )
-        resp = client.get(endpoint, params=params)
-        if resp.status_code != 200:
-            raise RuntimeError(f"Gitee API 返回 HTTP {resp.status_code}，请检查用户名或令牌。")
-        items = resp.json()
+        if single_gt:
+            resp = client.get(
+                f"https://gitee.com/api/v5/repos/{single_gt[0]}/{single_gt[1]}",
+                params={"access_token": token} if token else None,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"无法读取 Gitee 仓库 {single_gt[0]}/{single_gt[1]}（HTTP {resp.status_code}）。"
+                )
+            items = [resp.json()]
+        else:
+            endpoint = (
+                "https://gitee.com/api/v5/user/repos"
+                if (token and include_private and not clean_target)
+                else f"https://gitee.com/api/v5/users/{clean_target}/repos"
+            )
+            resp = client.get(endpoint, params=params)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Gitee API 返回 HTTP {resp.status_code}，请检查用户名或令牌。")
+            items = resp.json()
 
     for item in items:
         fn = item.get("full_name", "")
@@ -503,6 +541,8 @@ def run_git_inventory(
                 "tier_reason": reason,
             },
         )
+        if single_gt:
+            repo.selected_for_deep_read = True
         results.append(repo)
     db.commit()
     return sort_repos(results)

@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.db.models import FactItem, ResumeVersion
+from app.db.models import FactItem, GitRepository, ResumeVersion
 from app.schemas.career import (
     BulletRewriteRequest,
     BulletRewriteResponse,
@@ -18,11 +18,18 @@ from app.schemas.career import (
     L2TrimDiffItem,
     L2TrimDiffResponse,
 )
-from app.schemas.resume import ResumeDocument
-from app.services.anti_slop_guard import lint_document, lint_text
-from app.services.git_agent import sanitize_resume_bullet
+from app.schemas.resume import BulletItem, ResumeDocument, ResumeEntryItem, ResumeModule
+from app.services.anti_slop_guard import enrich_document_diagnostics, lint_document, lint_text
+from app.services.git_agent import execute_git_deep_read_batch, sanitize_resume_bullet
+from app.services.git_scanner import run_git_inventory, sort_repos
 from app.services.llm_client import LlmClient
 from app.services.smart_one_page import build_smart_one_page_plan
+
+_GH_URL_RE = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
+_GT_URL_RE = re.compile(r"https?://(?:www\.)?gitee\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", re.I)
+_WIN_PATH_RE = re.compile(r"([A-Za-z]:\\[^\s\"'，。；！？,;!]+)")
+_POSIX_PATH_RE = re.compile(r"(/(?:mnt/[a-zA-Z]|home|Users|tmp|var|opt|root|data)/[^\s\"'，。；！？,;!]+)")
+_REPO_ACTION_HINTS = ("仓库", "repo", "github", "gitee", "git", "读取", "扫描", "写入", "添加项目", "导入")
 
 _WEAK_VERB_MAP: tuple[tuple[str, str], ...] = (
     ("参与了", "核心实现"),
@@ -147,12 +154,206 @@ def _sse(event_type: str, payload: dict[str, Any]) -> str:
     return f"event: {event_type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def _extract_repo_request(message: str) -> tuple[str, str] | None:
+    """从自然语言消息中识别仓库来源（返回 (provider, target) 或 ('existing', '')）。"""
+    text = (message or "").strip()
+    if not text:
+        return None
+    gh = _GH_URL_RE.search(text)
+    if gh:
+        slug = re.sub(r"\.git$", "", gh.group(1), flags=re.I)
+        return ("github", f"https://github.com/{slug}")
+    gt = _GT_URL_RE.search(text)
+    if gt:
+        slug = re.sub(r"\.git$", "", gt.group(1), flags=re.I)
+        return ("gitee", f"https://gitee.com/{slug}")
+    win = _WIN_PATH_RE.search(text)
+    if win:
+        return ("local", win.group(1).rstrip("\\"))
+    posix = _POSIX_PATH_RE.search(text)
+    if posix:
+        return ("local", posix.group(1).rstrip("/"))
+
+    lower = text.lower()
+    wants_repo = any(k in lower for k in ("仓库", "repo", "项目代码"))
+    wants_action = any(k in lower for k in ("读", "扫", "写入", "添加", "导入", "放进", "加到", "加入"))
+    if wants_repo and wants_action:
+        return ("existing", "")
+    return None
+
+
+def upsert_repo_into_resume(
+    db: Session,
+    resume_row: ResumeVersion,
+    repo: GitRepository,
+) -> tuple[ResumeDocument, dict[str, Any]]:
+    """将已深读仓库的证据写入当前简历的 projects 模块（去重更新或置顶插入）。"""
+    doc = ResumeDocument.model_validate(resume_row.document_json)
+    ev = repo.evidence_json or {}
+    proj_name = str(ev.get("project_name") or repo.full_name.split("/")[-1] or repo.full_name).strip()
+    role = str(ev.get("role") or "独立开发者 / 核心贡献者").strip()
+    summary = str(ev.get("summary") or "").strip()
+    raw_url = (repo.remote_url or "").strip()
+    link_display = re.sub(r"^https?://", "", raw_url) if raw_url else ""
+    bullets_raw = [str(b).strip() for b in (ev.get("star_bullets") or []) if str(b).strip()]
+    if not bullets_raw:
+        bullets_raw = [
+            f"**核心实现**：完成 {proj_name} 核心模块设计与主流程联调，关键性能提升指标为 **【待确认】**。"
+        ]
+
+    entry_id = f"proj_git_{repo.id[-6:]}_{uuid.uuid4().hex[:4]}"
+    bullets = [
+        BulletItem(
+            id=f"b_{entry_id}_{idx}",
+            text=text,
+            fact_refs=[repo.id],
+            has_unconfirmed=("【待确认】" in text or "[待确认]" in text),
+        )
+        for idx, text in enumerate(bullets_raw[:4])
+    ]
+    new_entry = ResumeEntryItem(
+        id=entry_id,
+        title=proj_name,
+        role=role,
+        link_display=link_display,
+        link_url=raw_url,
+        summary=summary,
+        bullets=bullets,
+        fact_refs=[repo.id],
+    )
+
+    proj_mod = next((m for m in doc.modules if m.type == "projects"), None)
+    if not proj_mod:
+        proj_mod = ResumeModule(
+            id="mod_projects",
+            type="projects",
+            title="核心项目经历",
+            visible=True,
+            order=len(doc.modules),
+            items=[],
+        )
+        doc.modules.append(proj_mod)
+    else:
+        proj_mod.visible = True
+
+    action = "inserted"
+    norm_title = proj_name.lower()
+    norm_url = raw_url.lower().rstrip("/")
+    match_idx = -1
+    for i, existing in enumerate(proj_mod.items):
+        if (norm_url and existing.link_url.lower().rstrip("/") == norm_url) or (
+            existing.title.strip().lower() == norm_title
+        ):
+            match_idx = i
+            break
+
+    if match_idx >= 0:
+        old_id = proj_mod.items[match_idx].id
+        new_entry.id = old_id
+        proj_mod.items[match_idx] = new_entry
+        action = "updated"
+    else:
+        proj_mod.items.insert(0, new_entry)
+
+    enriched_doc, report = enrich_document_diagnostics(doc)
+    resume_row.document_json = enriched_doc.model_dump()
+    resume_row.unconfirmed_count = report.unconfirmed_count
+    resume_row.anti_slop_score = report.score
+    db.commit()
+    db.refresh(resume_row)
+
+    meta = {
+        "added_title": proj_name,
+        "bullet_count": len(bullets),
+        "repo_name": repo.full_name,
+        "synthesis_mode": str(ev.get("synthesis_mode") or "deterministic_fallback"),
+        "action": action,
+        "document_json": enriched_doc.model_dump(),
+    }
+    return enriched_doc, meta
+
+
 def iter_copilot_chat_sse(
     db: Session,
     resume_row: ResumeVersion,
     req: CopilotChatRequest,
 ) -> Iterator[str]:
-    """生成右栏简历助手流式 SSE 回复（含证据引用、文本流与可一键采纳的补丁建议）。"""
+    """生成右栏简历助手流式 SSE 回复（支持自主读仓自动写入、证据引用与一键采纳补丁）。"""
+    repo_intent = _extract_repo_request(req.message)
+    if repo_intent is not None:
+        provider, target = repo_intent
+        yield _sse("token", {"delta": "已识别到仓库导入请求，正在定位并读取仓库...\n"})
+        try:
+            target_repo: GitRepository | None = None
+            if provider == "existing":
+                all_repos = sort_repos(db.query(GitRepository).all())
+                chosen = next((r for r in all_repos if r.selected_for_deep_read), None) or (
+                    all_repos[0] if all_repos else None
+                )
+                if not chosen:
+                    yield _sse(
+                        "token",
+                        {
+                            "delta": (
+                                "当前还没有已扫描的仓库。你可以直接发送本地路径（如 `/mnt/d/AI/RepoCV`）"
+                                "或 GitHub 链接（如 `https://github.com/owner/repo`），我会自动读取并写入当前简历。"
+                            )
+                        },
+                    )
+                    yield _sse("done", {"status": "completed"})
+                    return
+                target_repo = chosen
+            else:
+                listed = run_git_inventory(
+                    db,
+                    provider=provider,  # type: ignore[arg-type]
+                    target=target,
+                    include_private=True,
+                    use_gh_cli=True,
+                )
+                if not listed:
+                    raise ValueError(f"未能从 {target} 检测到可用仓库。")
+                target_repo = listed[0]
+
+            yield _sse(
+                "token",
+                {"delta": f"已定位仓库 **{target_repo.full_name}**，正在精读核心代码并提炼项目要点...\n"},
+            )
+            repo_id = target_repo.id
+
+            def _noop_emit(*_args: Any, **_kwargs: Any) -> None:
+                return None
+
+            execute_git_deep_read_batch([repo_id], max_tokens_per_repo=12000, emit=_noop_emit)
+            db.expire_all()
+            refreshed_repo = db.get(GitRepository, repo_id)
+            refreshed_resume = db.get(ResumeVersion, resume_row.id)
+            if not refreshed_repo or not refreshed_resume:
+                raise RuntimeError("读取完成但无法刷新本地记录，请重试。")
+            if refreshed_repo.deep_read_status == "failed":
+                raise RuntimeError(f"仓库 {refreshed_repo.full_name} 精读失败，请确认路径/网络或 Token 权限。")
+
+            _, meta = upsert_repo_into_resume(db, refreshed_resume, refreshed_repo)
+            yield _sse("document_updated", meta)
+
+            mode_label = "AI 模型合成" if meta["synthesis_mode"] != "deterministic_fallback" else "本地代码结构提炼（未配置文本模型时自动降级）"
+            action_word = "更新" if meta["action"] == "updated" else "新增"
+            done_msg = (
+                f"已完成！已自动{action_word}项目 **「{meta['added_title']}」** 到当前简历"
+                f"（共 **{meta['bullet_count']}** 条要点，方式：{mode_label}）。"
+                "\n你可以直接在画布查看，不满意可随时按 **Ctrl+Z** 撤销。"
+            )
+            yield _sse("token", {"delta": done_msg})
+            yield _sse("done", {"status": "completed"})
+            return
+        except Exception as exc:
+            yield _sse(
+                "token",
+                {"delta": f"读取仓库未完成：{exc}\n请确认本地路径存在（且含 `.git`），或检查 GitHub/Gitee 网络与令牌设置。"},
+            )
+            yield _sse("done", {"status": "completed"})
+            return
+
     doc = ResumeDocument.model_validate(resume_row.document_json)
     lint = lint_document(doc)
 

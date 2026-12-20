@@ -17,9 +17,11 @@ from app.schemas.settings import (
     LlmTextConfigUpdate,
     LlmVisionConfigUpdate,
     MaskedSettingsResponse,
+    ModelDetectRequest,
+    ModelDetectResponse,
 )
 from app.services.crypto import decrypt_json, encrypt_json, is_masked_value, mask_secret
-from app.services.llm_client import test_section_connection
+from app.services.llm_client import detect_section_models, test_section_connection
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
 
@@ -126,5 +128,24 @@ def test_connection(
     payload: ConnectionTestRequest,
     db: Session = Depends(get_db),
 ) -> ConnectionTestResponse:
-    """测试当前已保存的模型接口或 Git 平台凭据连通性。"""
-    return test_section_connection(db, payload.section)
+    """测试当前已保存（或临时传入未保存）的模型接口或 Git 平台凭据连通性。"""
+    return test_section_connection(
+        db,
+        payload.section,
+        overrides=payload.model_dump(exclude={"section"}, exclude_none=True),
+    )
+
+
+@router.post("/detect-models", response_model=ModelDetectResponse)
+def detect_models(
+    payload: ModelDetectRequest,
+    db: Session = Depends(get_db),
+) -> ModelDetectResponse:
+    """探测 OpenAI 兼容端点或本地 Ollama 的可用模型列表。"""
+    return detect_section_models(
+        db,
+        section=payload.section,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+        model=payload.model,
+    )

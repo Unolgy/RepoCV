@@ -15,7 +15,10 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AppSetting
 from app.schemas.ingestion import ConnectionTestResponse
-from app.services.crypto import decrypt_json
+from app.schemas.settings import ModelDetectResponse
+from app.services.crypto import decrypt_json, is_masked_value
+
+_VISION_MODEL_HINTS = ("vl", "vision", "gpt-4o", "gemini", "claude-3", "claude-4", "qvq")
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 
@@ -201,9 +204,154 @@ def resolve_gh_cli_token() -> str:
         return ""
 
 
-def test_section_connection(db: Session, section: str) -> ConnectionTestResponse:
-    """测试模型接口或 Git 平台凭据连通性。"""
+def _resolve_llm_probe_fields(
+    db: Session,
+    section: str,
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    model: str | None = None,
+) -> tuple[str, str, str]:
+    """合并未保存表单值与 SQLite 已保存配置，脱敏占位自动回退到数据库密钥。"""
+    cfg = load_setting_dict(db, section)
+    raw_base = base_url if base_url is not None else str(cfg.get("base_url", ""))
+    resolved_base = _normalize_base_url(raw_base)
+    resolved_model = (model if model is not None else str(cfg.get("model", ""))).strip()
+    if api_key is not None and api_key.strip() and not is_masked_value(api_key):
+        resolved_key = api_key.strip()
+    else:
+        resolved_key = str(cfg.get("api_key", "")).strip()
+    return resolved_base, resolved_key, resolved_model
+
+
+def _parse_models_payload(payload: Any) -> list[str]:
+    """解析 OpenAI /models 或 Ollama /api/tags 返回的模型 ID 列表。"""
+    raw_items: list[Any] = []
+    if isinstance(payload, dict):
+        if isinstance(payload.get("data"), list):
+            raw_items = payload["data"]
+        elif isinstance(payload.get("models"), list):
+            raw_items = payload["models"]
+    elif isinstance(payload, list):
+        raw_items = payload
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        mid = ""
+        if isinstance(item, str):
+            mid = item.strip()
+        elif isinstance(item, dict):
+            mid = str(item.get("id") or item.get("name") or "").strip()
+        if mid and mid not in seen:
+            seen.add(mid)
+            out.append(mid)
+    return out
+
+
+def _origin_url(base_url: str) -> str:
+    m = re.match(r"^(https?://[^/]+)", base_url or "")
+    return m.group(1) if m else base_url
+
+
+def detect_section_models(
+    db: Session,
+    *,
+    section: str,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    model: str | None = None,
+) -> ModelDetectResponse:
+    """探测指定端点可用模型列表（兼容 OpenAI /models 与本地 Ollama /api/tags）。"""
     t0 = time.perf_counter()
+
+    def _done(
+        ok: bool,
+        message: str,
+        models: list[str] | None = None,
+        found: bool = False,
+    ) -> ModelDetectResponse:
+        return ModelDetectResponse(
+            section=section,
+            ok=ok,
+            message=message,
+            models=models or [],
+            current_model_found=found,
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+        )
+
+    if section not in ("llm_text", "llm_vision"):
+        return _done(False, f"不支持检测的配置分区：{section}")
+
+    resolved_base, resolved_key, resolved_model = _resolve_llm_probe_fields(
+        db, section, base_url=base_url, api_key=api_key, model=model
+    )
+    if not resolved_base:
+        return _done(False, "请先填写 Base URL。")
+
+    is_local = "localhost" in resolved_base or "127.0.0.1" in resolved_base
+    if not resolved_key and not is_local:
+        return _done(False, "尚未填写 API Key，请先填入后再检测模型。")
+
+    headers = {"Authorization": f"Bearer {resolved_key or 'ollama'}"}
+    models: list[str] = []
+    status_code: int | None = None
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.get(f"{resolved_base}/models", headers=headers)
+            status_code = resp.status_code
+            if resp.status_code == 200:
+                models = _parse_models_payload(resp.json())
+            elif resp.status_code in (401, 403):
+                return _done(False, f"鉴权失败（HTTP {resp.status_code}），请核对 API Key。")
+
+            # 本地服务（如 Ollama）兜底探测原生 /api/tags
+            if not models and is_local and status_code in (404, 200, 400):
+                origin = _origin_url(resolved_base)
+                tag_resp = client.get(f"{origin}/api/tags")
+                if tag_resp.status_code == 200:
+                    models = _parse_models_payload(tag_resp.json())
+                    status_code = 200
+    except Exception as exc:
+        return _done(False, f"连接失败：{exc}")
+
+    if status_code not in (200, None):
+        return _done(False, f"端点返回 HTTP {status_code}，未能获取模型列表。")
+
+    if not models:
+        return _done(True, "接口连通正常，但未返回可用模型列表。", [], False)
+
+    if section == "llm_vision":
+        models.sort(
+            key=lambda m: (
+                0 if any(h in m.lower() for h in _VISION_MODEL_HINTS) else 1,
+                m.lower(),
+            )
+        )
+    else:
+        models.sort(key=lambda m: m.lower())
+
+    found = bool(resolved_model and resolved_model in models)
+    if resolved_model:
+        msg = (
+            f"检测到 {len(models)} 个可用模型，当前模型「{resolved_model}」可用。"
+            if found
+            else f"检测到 {len(models)} 个可用模型，但当前填写的「{resolved_model}」不在列表中，请点击下方选用。"
+        )
+    else:
+        msg = f"检测到 {len(models)} 个可用模型，点击下方列表即可快速填入。"
+    return _done(True, msg, models, found)
+
+
+def test_section_connection(
+    db: Session,
+    section: str,
+    *,
+    overrides: dict[str, Any] | None = None,
+) -> ConnectionTestResponse:
+    """测试模型接口或 Git 平台凭据连通性（支持传入未保存的表单字段）。"""
+    t0 = time.perf_counter()
+    ov = overrides or {}
 
     def _done(ok: bool, message: str) -> ConnectionTestResponse:
         return ConnectionTestResponse(
@@ -214,10 +362,13 @@ def test_section_connection(db: Session, section: str) -> ConnectionTestResponse
         )
 
     if section in ("llm_text", "llm_vision"):
-        cfg = load_setting_dict(db, section)
-        base = _normalize_base_url(str(cfg.get("base_url", "")))
-        api_key = str(cfg.get("api_key", "")).strip()
-        model = str(cfg.get("model", "")).strip()
+        base, api_key, model = _resolve_llm_probe_fields(
+            db,
+            section,
+            base_url=ov.get("base_url"),
+            api_key=ov.get("api_key"),
+            model=ov.get("model"),
+        )
         if not base or not model:
             return _done(False, "请先填写 Base URL 与模型名称。")
         is_local = "localhost" in base or "127.0.0.1" in base
@@ -228,6 +379,12 @@ def test_section_connection(db: Session, section: str) -> ConnectionTestResponse
             with httpx.Client(timeout=10.0) as client:
                 resp = client.get(f"{base}/models", headers=headers)
             if resp.status_code == 200:
+                models = _parse_models_payload(resp.json())
+                if models and model not in models:
+                    return _done(
+                        True,
+                        f"接口连通正常（共 {len(models)} 个模型），但未找到「{model}」，建议点击「检测可用模型」切换。",
+                    )
                 return _done(True, f"接口连通正常（模型：{model}）。")
             if resp.status_code in (401, 403):
                 return _done(False, f"鉴权失败（HTTP {resp.status_code}），请核对 API Key。")
@@ -237,8 +394,13 @@ def test_section_connection(db: Session, section: str) -> ConnectionTestResponse
 
     if section == "git_github":
         cfg = load_setting_dict(db, "git_github")
-        token = str(cfg.get("token", "")).strip()
-        if not token and cfg.get("use_gh_cli"):
+        raw_tok = ov.get("token")
+        if raw_tok is not None and str(raw_tok).strip() and not is_masked_value(str(raw_tok)):
+            token = str(raw_tok).strip()
+        else:
+            token = str(cfg.get("token", "")).strip()
+        use_cli = ov.get("use_gh_cli") if ov.get("use_gh_cli") is not None else bool(cfg.get("use_gh_cli"))
+        if not token and use_cli:
             token = resolve_gh_cli_token()
         if not token:
             return _done(False, "未配置 GitHub Token，且未检测到已登录的 gh CLI。")
@@ -260,7 +422,11 @@ def test_section_connection(db: Session, section: str) -> ConnectionTestResponse
 
     if section == "git_gitee":
         cfg = load_setting_dict(db, "git_gitee")
-        token = str(cfg.get("token", "")).strip()
+        raw_tok = ov.get("token")
+        if raw_tok is not None and str(raw_tok).strip() and not is_masked_value(str(raw_tok)):
+            token = str(raw_tok).strip()
+        else:
+            token = str(cfg.get("token", "")).strip()
         if not token:
             return _done(False, "尚未填写 Gitee 私人令牌。")
         try:

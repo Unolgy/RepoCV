@@ -20,3 +20,12 @@ export interface MaskedSettingsResponse {
   git_github: GitProviderConfigMasked;
   git_gitee: GitProviderConfigMasked;
 }
+
+export interface ModelDetectResponse {
+  section: string;
+  ok: boolean;
+  message: string;
+  models: string[];
+  current_model_found: boolean;
+  latency_ms: number;
+}

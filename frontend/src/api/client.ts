@@ -20,6 +20,7 @@ import type {
   BulletRewriteMode,
   BulletRewriteResponse,
   CopilotCitation,
+  CopilotDocumentUpdate,
   CopilotPatchProposal,
   HrOpenerResponse,
   InterviewPrepResponse,
@@ -35,7 +36,7 @@ import type {
   ScanJob,
   ScanJobEvent,
 } from "../types/ingestion";
-import type { MaskedSettingsResponse } from "../types/settings";
+import type { MaskedSettingsResponse, ModelDetectResponse } from "../types/settings";
 import type { PdfExportResponse, TemplateMeta, TemplateRecognizeResponse } from "../types/template";
 
 export class ApiError extends Error {
@@ -272,10 +273,29 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
-  testConnection: (section: "llm_text" | "llm_vision" | "git_github" | "git_gitee") =>
+  testConnection: (
+    section: "llm_text" | "llm_vision" | "git_github" | "git_gitee",
+    overrides: {
+      base_url?: string;
+      model?: string;
+      api_key?: string;
+      token?: string;
+      use_gh_cli?: boolean;
+    } = {}
+  ) =>
     requestJson<ConnectionTestResponse>("/api/v1/settings/test-connection", {
       method: "POST",
-      body: JSON.stringify({ section }),
+      body: JSON.stringify({ section, ...overrides }),
+    }),
+  detectModels: (body: {
+    section: "llm_text" | "llm_vision";
+    base_url?: string;
+    api_key?: string;
+    model?: string;
+  }) =>
+    requestJson<ModelDetectResponse>("/api/v1/settings/detect-models", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 
   // Git 仓库取证三段式漏斗
@@ -451,6 +471,7 @@ export const api = {
       onCitations?: (citations: CopilotCitation[]) => void;
       onToken?: (delta: string) => void;
       onPatch?: (patch: CopilotPatchProposal) => void;
+      onDocumentUpdated?: (payload: CopilotDocumentUpdate & { document_json: ResumeDocument }) => void;
       onDone?: () => void;
     }
   ): Promise<void> => {
@@ -482,6 +503,10 @@ export const api = {
           handlers.onToken?.(payload.delta);
         } else if (eventType === "patch_proposal") {
           handlers.onPatch?.(payload as unknown as CopilotPatchProposal);
+        } else if (eventType === "document_updated") {
+          handlers.onDocumentUpdated?.(
+            payload as unknown as CopilotDocumentUpdate & { document_json: ResumeDocument }
+          );
         } else if (eventType === "done") {
           handlers.onDone?.();
         }

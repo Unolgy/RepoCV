@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -60,3 +62,23 @@ class MaskedSettingsResponse(BaseModel):
     llm_vision: LlmConfigMasked
     git_github: GitProviderConfigMasked
     git_gitee: GitProviderConfigMasked
+
+
+class ModelDetectRequest(BaseModel):
+    """检测可用模型列表请求（支持直接传入未保存的表单字段探测）。"""
+
+    section: Literal["llm_text", "llm_vision"]
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+
+
+class ModelDetectResponse(BaseModel):
+    """可用模型自动检测结果。"""
+
+    section: str
+    ok: bool
+    message: str
+    models: list[str] = Field(default_factory=list)
+    current_model_found: bool = False
+    latency_ms: int = 0
