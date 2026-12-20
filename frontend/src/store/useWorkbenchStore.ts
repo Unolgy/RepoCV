@@ -26,7 +26,8 @@ export interface WorkbenchState {
     | "snapshots"
     | "fork"
     | "git_ingest"
-    | "folder_ingest";
+    | "folder_ingest"
+    | "career_toolbox";
 
   setTemplates: (templates: TemplateMeta[]) => void;
   setLeftTab: (tab: "editor" | "vault") => void;

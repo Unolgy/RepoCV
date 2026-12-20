@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import facts, folder_ingest, git_ingest, resumes, settings, templates
+from app.api import career, copilot, facts, folder_ingest, git_ingest, resumes, settings, templates
 from app.config import config
 from app.db.seed import seed_if_empty
 from app.db.session import SessionLocal, init_db
@@ -48,6 +48,8 @@ def create_app() -> FastAPI:
     application.include_router(settings.router)
     application.include_router(git_ingest.router)
     application.include_router(folder_ingest.router)
+    application.include_router(career.router)
+    application.include_router(copilot.router)
 
     @application.get("/api/v1/health", tags=["system"])
     def health_check() -> dict[str, str]:

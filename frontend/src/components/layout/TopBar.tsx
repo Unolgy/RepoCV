@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  BriefcaseBusiness,
   CheckCircle2,
   ChevronDown,
   CopyPlus,
@@ -248,6 +249,16 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
         >
           <FolderOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
           <span className="hidden lg:inline">导入资料</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveModal("career_toolbox")}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          title="JD 匹配与 ATS 评分、HR 开场白与面试防坑题库"
+        >
+          <BriefcaseBusiness className="h-3.5 w-3.5 text-[#0f6eb4]" />
+          <span className="hidden lg:inline">求职工具箱</span>
         </button>
 
         <div className="hidden h-4 w-px bg-slate-200 lg:block" />

@@ -29,8 +29,11 @@ import {
   Plus,
   PlusCircle,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
+import { api } from "../../api/client";
+import type { BulletRewriteMode, BulletRewriteResponse } from "../../types/career";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
@@ -639,12 +642,53 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   onToggleRef,
 }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const [rewriting, setRewriting] = useState(false);
+  const [proposal, setProposal] = useState<BulletRewriteResponse | null>(null);
+
+  const runRewrite = async (mode: BulletRewriteMode) => {
+    if (!value.trim() || rewriting) return;
+    setRewriting(true);
+    try {
+      const res = await api.rewriteBullet({ text: value, mode });
+      setProposal(res);
+    } finally {
+      setRewriting(false);
+    }
+  };
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[10px] font-medium text-slate-400">要点 {index + 1}</span>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={rewriting}
+            onClick={() => void runRewrite("polish")}
+            className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-slate-500 hover:bg-sky-50 hover:text-[#0f6eb4] disabled:opacity-40"
+            title="行内润色"
+          >
+            <Sparkles className="h-2.5 w-2.5" />
+            润色
+          </button>
+          <button
+            type="button"
+            disabled={rewriting}
+            onClick={() => void runRewrite("compress")}
+            className="rounded px-1 py-0.5 text-[10px] text-slate-500 hover:bg-sky-50 hover:text-[#0f6eb4] disabled:opacity-40"
+            title="精简压字"
+          >
+            压缩
+          </button>
+          <button
+            type="button"
+            disabled={rewriting}
+            onClick={() => void runRewrite("stronger_verb")}
+            className="rounded px-1 py-0.5 text-[10px] text-slate-500 hover:bg-sky-50 hover:text-[#0f6eb4] disabled:opacity-40"
+            title="强化动词"
+          >
+            换动词
+          </button>
           <button
             type="button"
             onClick={() => wrapSelectionBold(ref.current, value, onChange)}
@@ -683,6 +727,36 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
             : "border-slate-200 bg-white"
         }`}
       />
+      {proposal && (
+        <div className="rounded-md border border-sky-200 bg-sky-50/60 p-2 text-[11px]">
+          <div className="mb-1 flex items-center justify-between text-[10px] text-[#0f6eb4]">
+            <span>改写建议（已过反套话校验）</span>
+            {proposal.slop_fixed_count > 0 && (
+              <span>已净化 {proposal.slop_fixed_count} 处</span>
+            )}
+          </div>
+          <p className="leading-snug text-slate-800">{proposal.rewritten_text}</p>
+          <div className="mt-1.5 flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setProposal(null)}
+              className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] text-slate-600"
+            >
+              忽略
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(proposal.rewritten_text);
+                setProposal(null);
+              }}
+              className="rounded bg-[#0f6eb4] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[#0d5e9b]"
+            >
+              采纳
+            </button>
+          </div>
+        </div>
+      )}
       {(hasUnconfirmed || slopWarnings.length > 0) && (
         <div className="flex flex-wrap gap-1 text-[10px]">
           {hasUnconfirmed && (

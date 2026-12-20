@@ -19,6 +19,7 @@ import type { PdfExportResponse } from "../../types/template";
 import { SOURCE_TYPE_LABELS } from "../editor/FactEvidenceBadge";
 import { GitIngestModal } from "../ingest/GitIngestModal";
 import { FolderIngestModal } from "../ingest/FolderIngestModal";
+import { CareerToolboxModal } from "../career/CareerToolboxModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -718,5 +719,6 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "fork") return <ForkModal onClose={close} />;
   if (activeModal === "git_ingest") return <GitIngestModal onClose={close} />;
   if (activeModal === "folder_ingest") return <FolderIngestModal onClose={close} />;
+  if (activeModal === "career_toolbox") return <CareerToolboxModal onClose={close} />;
   return null;
 };

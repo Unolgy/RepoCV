@@ -17,6 +17,17 @@ import type {
   TemplateId,
 } from "../types/resume";
 import type {
+  BulletRewriteMode,
+  BulletRewriteResponse,
+  CopilotCitation,
+  CopilotPatchProposal,
+  HrOpenerResponse,
+  InterviewPrepResponse,
+  JdMatchReport,
+  L2TrimDiffResponse,
+  TailorResumeResponse,
+} from "../types/career";
+import type {
   ConnectionTestResponse,
   GitProvider,
   GitRepo,
@@ -342,5 +353,118 @@ export const api = {
       }
     });
     return () => es.close();
+  },
+
+  // 求职闭环：JD 匹配 / ATS 评分 / 定向派生 / 开场白 / 面试防坑题库
+  jdMatch: (resumeId: string, body: { jd_text: string; target_role?: string }) =>
+    requestJson<JdMatchReport>(`/api/v1/career/resumes/${resumeId}/jd-match`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  tailorResume: (
+    resumeId: string,
+    body: {
+      jd_text: string;
+      target_role?: string;
+      target_pages: number;
+      title?: string;
+      create_new_version?: boolean;
+    }
+  ) =>
+    requestJson<TailorResumeResponse>(`/api/v1/career/resumes/${resumeId}/tailor`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  generateHrOpener: (
+    resumeId: string,
+    body: { jd_text?: string; company_style: "startup" | "bigtech"; channel: "boss" | "wechat" }
+  ) =>
+    requestJson<HrOpenerResponse>(`/api/v1/career/resumes/${resumeId}/hr-opener`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  generateInterviewPrep: (resumeId: string, body: { project_titles?: string[] } = {}) =>
+    requestJson<InterviewPrepResponse>(`/api/v1/career/resumes/${resumeId}/interview-prep`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // 副驾驶：行内要点改写 / L2 压行 Diff / POST SSE 流式对话
+  rewriteBullet: (body: {
+    text: string;
+    mode: BulletRewriteMode;
+    context_title?: string;
+    jd_hint?: string;
+  }) =>
+    requestJson<BulletRewriteResponse>("/api/v1/copilot/rewrite-bullet", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getL2TrimDiffs: (resumeId: string) =>
+    requestJson<L2TrimDiffResponse>(`/api/v1/copilot/resumes/${resumeId}/l2-trim-diffs`, {
+      method: "POST",
+    }),
+  streamCopilotChat: async (
+    body: {
+      resume_id: string;
+      message: string;
+      history?: Array<{ role: "user" | "assistant"; content: string }>;
+    },
+    handlers: {
+      onCitations?: (citations: CopilotCitation[]) => void;
+      onToken?: (delta: string) => void;
+      onPatch?: (patch: CopilotPatchProposal) => void;
+      onDone?: () => void;
+    }
+  ): Promise<void> => {
+    const res = await fetch("/api/v1/copilot/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || !res.body) {
+      throw new ApiError(res.status, `副驾驶连接失败 (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    const dispatchBlock = (block: string) => {
+      let eventType = "message";
+      let dataLine = "";
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith("event:")) eventType = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+      }
+      if (!dataLine) return;
+      try {
+        const payload = JSON.parse(dataLine) as Record<string, unknown>;
+        if (eventType === "evidence_citation" && Array.isArray(payload.citations)) {
+          handlers.onCitations?.(payload.citations as CopilotCitation[]);
+        } else if (eventType === "token" && typeof payload.delta === "string") {
+          handlers.onToken?.(payload.delta);
+        } else if (eventType === "patch_proposal") {
+          handlers.onPatch?.(payload as unknown as CopilotPatchProposal);
+        } else if (eventType === "done") {
+          handlers.onDone?.();
+        }
+      } catch {
+        // ignore malformed frame
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() || "";
+      for (const block of parts) {
+        dispatchBlock(block);
+      }
+    }
+    if (buffer.trim()) {
+      dispatchBlock(buffer);
+    }
   },
 };
