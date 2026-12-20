@@ -6,14 +6,25 @@ export type TemplateId =
   | "fresh-teal";
 
 export type ModuleType =
+  | "job_intent"
   | "summary"
   | "education"
   | "skills"
   | "experience"
+  | "work"
   | "projects"
+  | "campus"
   | "awards"
   | "certifications"
+  | "hobbies"
+  | "exam_info"
   | "custom";
+
+export type TextAlign = "left" | "center" | "right" | "justify";
+export type BulletsStyle = "disc" | "decimal" | "none";
+export type FontFamilyStyle = "sans" | "serif" | "mono_accent";
+export type HeaderStyle = "template" | "bar" | "left_bar" | "underline" | "pill";
+export type PhotoShape = "rect" | "rounded" | "circle";
 
 export interface ResumeLink {
   label: string;
@@ -58,6 +69,9 @@ export interface ResumeEntryItem {
   link_url: string;
   summary: string;
   bullets: BulletItem[];
+  hidden?: boolean;
+  bullets_style?: BulletsStyle;
+  text_align?: TextAlign;
   fact_refs: string[];
 }
 
@@ -68,6 +82,7 @@ export interface ResumeModule {
   visible: boolean;
   order: number;
   content: string;
+  text_align?: TextAlign;
   fact_refs: string[];
   items: ResumeEntryItem[];
 }
@@ -83,6 +98,9 @@ export interface StyleConfig {
   section_gap_px: number;
   entry_gap_px: number;
   show_photo: boolean;
+  font_family?: FontFamilyStyle;
+  header_style?: HeaderStyle;
+  photo_shape?: PhotoShape;
 }
 
 export interface ResumeDocument {

@@ -11,6 +11,7 @@ import html
 import json
 import mimetypes
 import re
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,9 +25,24 @@ from app.schemas.resume import (
 )
 from app.schemas.template import TemplateMeta
 
-SIDEBAR_MODULE_TYPES = {"skills", "education", "awards", "certifications"}
+SIDEBAR_MODULE_TYPES = {"skills", "education", "awards", "certifications", "job_intent", "exam_info"}
 
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+_INLINE_IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
+_TAG_U_RE = re.compile(r"&lt;u&gt;(.*?)&lt;/u&gt;", re.DOTALL | re.IGNORECASE)
+_TAG_SUP_RE = re.compile(r"&lt;sup&gt;(.*?)&lt;/sup&gt;", re.DOTALL | re.IGNORECASE)
+_TAG_SUB_RE = re.compile(r"&lt;sub&gt;(.*?)&lt;/sub&gt;", re.DOTALL | re.IGNORECASE)
+_TAG_COLOR_RE = re.compile(
+    r"&lt;span\s+style=&quot;color:\s*(#[0-9a-fA-F]{3,6})\s*;?&quot;&gt;(.*?)&lt;/span&gt;",
+    re.DOTALL | re.IGNORECASE,
+)
+_TAG_SIZE_RE = re.compile(
+    r"&lt;span\s+style=&quot;font-size:\s*(\d+(?:\.\d+)?)pt\s*;?&quot;&gt;(.*?)&lt;/span&gt;",
+    re.DOTALL | re.IGNORECASE,
+)
+_ASSET_URL_RE = re.compile(r"^/api/v1/assets/([A-Za-z0-9_-]+)/file(?:\?.*)?$")
 _UNCONFIRMED_RE = re.compile(r"(【待确认】|\[待确认\])")
 
 
@@ -99,12 +115,72 @@ def sanitize_url(url: str) -> str:
     return ""
 
 
-def render_inline_text(text: str, highlight_unconfirmed: bool = True) -> str:
-    """安全转义纯文本并将 **关键词** 渲染为 <strong>。"""
+def _sanitize_img_src(src: str, asset_resolver: Callable[[str], str | None] | None) -> str:
+    clean = html.unescape((src or "").strip())
+    m = _ASSET_URL_RE.match(clean)
+    if m:
+        if asset_resolver:
+            resolved = asset_resolver(m.group(1))
+            if resolved:
+                return html.escape(resolved, quote=True)
+        return html.escape(clean, quote=True)
+    if clean.startswith(("https://", "http://")):
+        return html.escape(clean, quote=True)
+    return ""
+
+
+def render_inline_text(
+    text: str,
+    highlight_unconfirmed: bool = True,
+    asset_resolver: Callable[[str], str | None] | None = None,
+) -> str:
+    """安全转义纯文本并将白名单富文本标记渲染为同构 HTML。"""
     escaped = html.escape(text or "")
-    rendered = _BOLD_RE.sub(r"<strong>\1</strong>", escaped)
+    placeholders: dict[str, str] = {}
+
+    def _stash(raw_html: str) -> str:
+        token = f"\x00PH{len(placeholders)}\x00"
+        placeholders[token] = raw_html
+        return token
+
+    def _replace_img(match: re.Match[str]) -> str:
+        alt = match.group(1)
+        safe_src = _sanitize_img_src(match.group(2), asset_resolver)
+        if not safe_src:
+            return match.group(0)
+        return _stash(f'<img class="rc-inline-img" src="{safe_src}" alt="{alt}" />')
+
+    def _replace_link(match: re.Match[str]) -> str:
+        label = match.group(1)
+        safe_url = sanitize_url(html.unescape(match.group(2)))
+        if not safe_url:
+            return label
+        return _stash(f'<a href="{safe_url}" target="_blank" rel="noreferrer">{label}</a>')
+
+    rendered = _INLINE_IMG_RE.sub(_replace_img, escaped)
+    rendered = _LINK_RE.sub(_replace_link, rendered)
+
+    # 先转换行内颜色与局部字号（允许嵌套加粗/斜体/下划线）
+    def _replace_size(match: re.Match[str]) -> str:
+        val = float(match.group(1))
+        clamped = max(7.0, min(18.0, val))
+        return f'<span style="font-size:{clamped:g}pt">{match.group(2)}</span>'
+
+    for _ in range(3):
+        rendered = _TAG_COLOR_RE.sub(r'<span style="color:\1">\2</span>', rendered)
+        rendered = _TAG_SIZE_RE.sub(_replace_size, rendered)
+        rendered = _TAG_U_RE.sub(r"<u>\1</u>", rendered)
+        rendered = _TAG_SUP_RE.sub(r"<sup>\1</sup>", rendered)
+        rendered = _TAG_SUB_RE.sub(r"<sub>\1</sub>", rendered)
+
+    rendered = _BOLD_RE.sub(r"<strong>\1</strong>", rendered)
+    rendered = _ITALIC_RE.sub(r"<em>\1</em>", rendered)
+
     if highlight_unconfirmed:
         rendered = _UNCONFIRMED_RE.sub(r'<span class="rc-unconfirmed">\1</span>', rendered)
+
+    for token, value in placeholders.items():
+        rendered = rendered.replace(token, value)
     return rendered
 
 
@@ -131,7 +207,11 @@ def _render_photo_box(show_photo: bool, supports_photo: bool, photo_data_uri: st
     return '<div class="rc-photo-box rc-photo-empty">1 寸证件照</div>'
 
 
-def _render_edu_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> str:
+def _render_edu_item(
+    item: ResumeEntryItem,
+    highlight_unconfirmed: bool,
+    asset_resolver: Callable[[str], str | None] | None = None,
+) -> str:
     tags_html = "".join(
         f'<span class="rc-edu-tag">{html.escape(tag)}</span>' for tag in item.tags if tag.strip()
     )
@@ -142,8 +222,9 @@ def _render_edu_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> str:
         else ""
     )
     date_html = f'<span class="rc-date">{html.escape(item.date_range)}</span>' if item.date_range else ""
+    align_cls = f" rc-align-{item.text_align}" if item.text_align and item.text_align != "left" else ""
     detail_html = (
-        f'<div class="rc-edu-detail">{render_inline_text(item.detail, highlight_unconfirmed)}</div>'
+        f'<div class="rc-edu-detail{align_cls}">{render_inline_text(item.detail, highlight_unconfirmed, asset_resolver)}</div>'
         if item.detail.strip()
         else ""
     )
@@ -158,7 +239,11 @@ def _render_edu_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> str:
     )
 
 
-def _render_entry_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> str:
+def _render_entry_item(
+    item: ResumeEntryItem,
+    highlight_unconfirmed: bool,
+    asset_resolver: Callable[[str], str | None] | None = None,
+) -> str:
     role_html = f'<span class="rc-entry-role">{html.escape(item.role)}</span>' if item.role.strip() else ""
     link_html = ""
     if item.link_display.strip():
@@ -172,20 +257,26 @@ def _render_entry_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> st
             link_html = f'<span class="rc-entry-link">{html.escape(item.link_display)}</span>'
 
     date_html = f'<span class="rc-date">{html.escape(item.date_range)}</span>' if item.date_range else ""
+    align_cls = f" rc-align-{item.text_align}" if item.text_align and item.text_align != "left" else ""
     summary_html = (
-        f'<div class="rc-entry-summary">{render_inline_text(item.summary, highlight_unconfirmed)}</div>'
+        f'<div class="rc-entry-summary{align_cls}">{render_inline_text(item.summary, highlight_unconfirmed, asset_resolver)}</div>'
         if item.summary.strip()
         else ""
     )
     bullets_html = ""
     if item.bullets:
         lis = "".join(
-            f"<li>{render_inline_text(b.text, highlight_unconfirmed)}</li>"
+            f"<li>{render_inline_text(b.text, highlight_unconfirmed, asset_resolver)}</li>"
             for b in item.bullets
             if b.text.strip()
         )
         if lis:
-            bullets_html = f'<ul class="rc-bullets">{lis}</ul>'
+            list_mod = ""
+            if item.bullets_style == "decimal":
+                list_mod = " rc-bullets-decimal"
+            elif item.bullets_style == "none":
+                list_mod = " rc-bullets-none"
+            bullets_html = f'<ul class="rc-bullets{list_mod}{align_cls}">{lis}</ul>'
 
     return (
         '<div class="rc-entry">'
@@ -199,30 +290,47 @@ def _render_entry_item(item: ResumeEntryItem, highlight_unconfirmed: bool) -> st
     )
 
 
-def _render_module(mod: ResumeModule, highlight_unconfirmed: bool) -> str:
-    allow_break = " rc-allow-break" if mod.type in ("experience", "projects") else ""
+def _render_module(
+    mod: ResumeModule,
+    highlight_unconfirmed: bool,
+    asset_resolver: Callable[[str], str | None] | None = None,
+) -> str:
+    allow_break = " rc-allow-break" if mod.type in ("experience", "work", "projects", "campus") else ""
     title_html = f'<h2 class="rc-sec-title"><span>{html.escape(mod.title)}</span></h2>'
+    visible_items = [it for it in mod.items if not it.hidden]
+    align_cls = f" rc-align-{mod.text_align}" if mod.text_align and mod.text_align != "left" else ""
     body = ""
 
-    if mod.type == "summary":
+    if mod.type in ("summary", "hobbies"):
         if mod.content.strip():
-            body = f'<p class="rc-summary">{render_inline_text(mod.content, highlight_unconfirmed)}</p>'
+            body = f'<p class="rc-summary{align_cls}">{render_inline_text(mod.content, highlight_unconfirmed, asset_resolver)}</p>'
+    elif mod.type in ("job_intent", "exam_info"):
+        kv_html = "".join(
+            f'<div class="rc-kv-item"><span class="rc-kv-label">{html.escape(it.title)}：</span>'
+            f'<span class="rc-kv-value">{render_inline_text(it.detail, highlight_unconfirmed, asset_resolver)}</span></div>'
+            for it in visible_items
+            if it.title.strip() or it.detail.strip()
+        )
+        if kv_html:
+            body = f'<div class="rc-kv-grid">{kv_html}</div>'
+        if mod.content.strip():
+            body += f'<p class="rc-summary{align_cls}">{render_inline_text(mod.content, highlight_unconfirmed, asset_resolver)}</p>'
     elif mod.type == "education":
-        body = "".join(_render_edu_item(it, highlight_unconfirmed) for it in mod.items)
+        body = "".join(_render_edu_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
     elif mod.type == "skills":
         lis = []
-        for it in mod.items:
+        for it in visible_items:
             cat = f"<strong>{html.escape(it.category)}：</strong>" if it.category.strip() else ""
-            lis.append(f"<li>{cat}{render_inline_text(it.skills_text, highlight_unconfirmed)}</li>")
+            lis.append(f"<li>{cat}{render_inline_text(it.skills_text, highlight_unconfirmed, asset_resolver)}</li>")
         body = f'<ul class="rc-skill-list">{"".join(lis)}</ul>' if lis else ""
-    elif mod.type in ("experience", "projects"):
-        body = "".join(_render_entry_item(it, highlight_unconfirmed) for it in mod.items)
+    elif mod.type in ("experience", "work", "projects", "campus"):
+        body = "".join(_render_entry_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
     elif mod.type in ("awards", "certifications"):
         lis = []
-        for it in mod.items:
+        for it in visible_items:
             title_part = f"<strong>{html.escape(it.title)}</strong>" if it.title.strip() else ""
             detail_part = (
-                f" · {render_inline_text(it.detail, highlight_unconfirmed)}"
+                f" · {render_inline_text(it.detail, highlight_unconfirmed, asset_resolver)}"
                 if it.detail.strip()
                 else ""
             )
@@ -231,9 +339,9 @@ def _render_module(mod: ResumeModule, highlight_unconfirmed: bool) -> str:
         body = f'<ul class="rc-compact-list">{"".join(lis)}</ul>' if lis else ""
     else:
         if mod.content.strip():
-            body = f'<p class="rc-summary">{render_inline_text(mod.content, highlight_unconfirmed)}</p>'
-        if mod.items:
-            body += "".join(_render_entry_item(it, highlight_unconfirmed) for it in mod.items)
+            body = f'<p class="rc-summary{align_cls}">{render_inline_text(mod.content, highlight_unconfirmed, asset_resolver)}</p>'
+        if visible_items:
+            body += "".join(_render_entry_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
 
     if not body:
         return ""
@@ -261,9 +369,10 @@ def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_phot
     row2_html = f'<div class="rc-meta-row">{"".join(row2_items)}</div>' if row2_items else ""
     role_html = f'<span class="rc-role-badge">{html.escape(b.target_role)}</span>' if b.target_role else ""
     photo_html = _render_photo_box(style.show_photo, supports_photo, photo_data_uri)
+    has_photo_cls = " rc-has-photo" if photo_html else ""
 
     return (
-        '<header class="rc-header">'
+        f'<header class="rc-header{has_photo_cls}">'
         '<div class="rc-header-main">'
         f'<div class="rc-name-row"><h1 class="rc-name">{html.escape(b.name)}</h1>{role_html}</div>'
         f'<div class="rc-meta-lines">{row1_html}{row2_html}</div>'
@@ -336,6 +445,7 @@ def render_resume_html(
     editable: bool = False,
     highlight_unconfirmed: bool = False,
     photo_data_uri: str | None = None,
+    asset_resolver: Callable[[str], str | None] | None = None,
 ) -> str:
     """将 ResumeDocument 与 StyleConfig 渲染为完全自包含的标准 A4 HTML 文档。"""
     active_style = style or doc.style
@@ -367,12 +477,12 @@ def render_resume_html(
                 meta_items.append(f"<div>{html.escape(lk.display)}</div>")
 
         side_mods = "".join(
-            _render_module(m, highlight_unconfirmed)
+            _render_module(m, highlight_unconfirmed, asset_resolver)
             for m in ordered_modules
             if m.type in SIDEBAR_MODULE_TYPES
         )
         main_mods = "".join(
-            _render_module(m, highlight_unconfirmed)
+            _render_module(m, highlight_unconfirmed, asset_resolver)
             for m in ordered_modules
             if m.type not in SIDEBAR_MODULE_TYPES
         )
@@ -389,12 +499,15 @@ def render_resume_html(
         )
     else:
         header_html = _render_single_header(doc, active_style, meta.supports_photo, photo_data_uri)
-        body_mods = "".join(_render_module(m, highlight_unconfirmed) for m in ordered_modules)
+        body_mods = "".join(_render_module(m, highlight_unconfirmed, asset_resolver) for m in ordered_modules)
         page_inner = f"{header_html}<main class=\"rc-main\">{body_mods}</main>"
 
     editable_attr = ' contenteditable="true" spellcheck="false"' if editable else ""
     toolbar_html = _render_editable_toolbar() if editable else ""
     template_id: TemplateId = meta.id
+    font_family = active_style.font_family or "sans"
+    header_style = active_style.header_style or "template"
+    photo_shape = active_style.photo_shape or "rect"
 
     return (
         "<!DOCTYPE html>\n"
@@ -407,7 +520,8 @@ def render_resume_html(
         "</head>\n"
         '<body class="repocv-print-body">\n'
         f"{toolbar_html}"
-        f'<div class="repocv-doc" data-template="{template_id}" style="{inline_vars}">\n'
+        f'<div class="repocv-doc" data-template="{template_id}" data-font="{font_family}" '
+        f'data-header-style="{header_style}" data-photo-shape="{photo_shape}" style="{inline_vars}">\n'
         f'<div class="rc-page"{editable_attr}>\n'
         f"{page_inner}\n"
         "</div>\n"

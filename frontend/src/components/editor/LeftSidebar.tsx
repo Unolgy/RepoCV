@@ -17,7 +17,10 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Bold,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -26,11 +29,14 @@ import {
   EyeOff,
   FileText,
   GripVertical,
+  ImagePlus,
+  LayoutGrid,
   Plus,
   PlusCircle,
   Search,
   Sparkles,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import { api } from "../../api/client";
 import type { BulletRewriteMode, BulletRewriteResponse } from "../../types/career";
@@ -38,8 +44,17 @@ import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { FactItem, FactType } from "../../types/fact";
-import type { ResumeEntryItem, ResumeModule } from "../../types/resume";
+import type {
+  BulletsStyle,
+  PhotoShape,
+  ResumeEntryItem,
+  ResumeModule,
+  TextAlign,
+} from "../../types/resume";
+import { DateRangeInput } from "./DateRangeInput";
 import { FactEvidenceBadge, SOURCE_TYPE_LABELS } from "./FactEvidenceBadge";
+import { ModuleManagerPanel } from "./ModuleManagerPanel";
+import { RichTextToolbar, type ActiveTextFieldTarget } from "./RichTextToolbar";
 
 const FACT_TYPE_LABELS: Record<FactType, string> = {
   profile: "基本信息",
@@ -105,7 +120,7 @@ export const LeftSidebar: React.FC = () => {
           }`}
         >
           <Database className="h-3.5 w-3.5" />
-          事实档案库
+          个人资料库
           {conflictsCount > 0 && (
             <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-white">
               {conflictsCount}
@@ -121,9 +136,19 @@ export const LeftSidebar: React.FC = () => {
 
 const ResumeEditorPane: React.FC = () => {
   const doc = useResumeStore((s) => s.document);
+  const pastLen = useResumeStore((s) => s.past.length);
+  const futureLen = useResumeStore((s) => s.future.length);
+  const undo = useResumeStore((s) => s.undo);
+  const redo = useResumeStore((s) => s.redo);
   const updateDocument = useResumeStore((s) => s.updateDocument);
+  const updateStyle = useResumeStore((s) => s.updateStyle);
   const reorderModules = useResumeStore((s) => s.reorderModules);
   const toggleModuleVisibility = useResumeStore((s) => s.toggleModuleVisibility);
+  const ensureOrTogglePresetModule = useResumeStore((s) => s.ensureOrTogglePresetModule);
+  const addCustomModule = useResumeStore((s) => s.addCustomModule);
+  const removeModule = useResumeStore((s) => s.removeModule);
+  const moveEntry = useResumeStore((s) => s.moveEntry);
+  const toggleEntryHidden = useResumeStore((s) => s.toggleEntryHidden);
   const addBullet = useResumeStore((s) => s.addBullet);
   const removeBullet = useResumeStore((s) => s.removeBullet);
   const toggleFactRefOnBullet = useResumeStore((s) => s.toggleFactRefOnBullet);
@@ -134,6 +159,13 @@ const ResumeEditorPane: React.FC = () => {
 
   const facts = useVaultStore((s) => s.facts);
   const factsById = useVaultStore((s) => s.factsById);
+  const loadVault = useVaultStore((s) => s.loadVault);
+
+  const [modulePanelOpen, setModulePanelOpen] = useState(false);
+  const [activeField, setActiveField] = useState<ActiveTextFieldTarget | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoErr, setPhotoErr] = useState("");
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -145,6 +177,29 @@ const ResumeEditorPane: React.FC = () => {
   }
 
   const sortedModules = [...doc.modules].sort((a, b) => a.order - b.order);
+  const photoUrl = doc.basics.photo_asset_id
+    ? `/api/v1/assets/${doc.basics.photo_asset_id}/file?variant=cropped`
+    : "";
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoUploading(true);
+    setPhotoErr("");
+    try {
+      const res = await api.uploadPhoto(file);
+      updateDocument((d) => {
+        d.basics.photo_asset_id = res.asset_id;
+        d.style.show_photo = true;
+      });
+      await loadVault();
+    } catch (err) {
+      setPhotoErr(err instanceof Error ? err.message : "上传失败");
+    } finally {
+      setPhotoUploading(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -154,33 +209,158 @@ const ResumeEditorPane: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-3 space-y-2.5 rc-scroll">
-      <button
-        type="button"
-        onClick={() => setActiveModal("md_guide")}
-        className="flex w-full items-center justify-between rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-left text-[11px] text-[#0f6eb4] hover:bg-sky-100/60"
-      >
-        <span>不熟悉 Markdown？点击查看 1 分钟语法与标准模板</span>
-        <span className="shrink-0 font-medium underline">打开教程</span>
-      </button>
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <RichTextToolbar
+        activeTarget={activeField}
+        canUndo={pastLen > 0}
+        canRedo={futureLen > 0}
+        onUndo={undo}
+        onRedo={redo}
+      />
 
-      {/* 顶部基本信息折叠卡 */}
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <button
-          type="button"
-          onClick={() => focusItem(selectedModuleId === "basics" ? "" : "basics")}
-          className="flex w-full items-center justify-between px-3 py-2.5 text-left"
-        >
-          <span className="text-xs font-semibold text-slate-900">个人信息与求职意向</span>
-          {selectedModuleId === "basics" ? (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-slate-400" />
-          )}
-        </button>
-        {selectedModuleId === "basics" && (
-          <div className="space-y-2 border-t border-slate-100 p-3">
-            <div className="grid grid-cols-2 gap-2">
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5 rc-scroll">
+        {/* 模块管理与写作教程快捷栏 */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setModulePanelOpen((v) => !v)}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              modulePanelOpen
+                ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            模块管理
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModal("md_guide")}
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100/60"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            语法与模板教程
+          </button>
+        </div>
+
+        {modulePanelOpen && (
+          <ModuleManagerPanel
+            modules={doc.modules}
+            onTogglePreset={(type, label) => {
+              const id = ensureOrTogglePresetModule(type, label);
+              if (id) focusItem(id);
+            }}
+            onAddCustom={(title) => {
+              const id = addCustomModule(title);
+              focusItem(id);
+            }}
+          />
+        )}
+
+        {/* 顶部基本信息与个人照片折叠卡 */}
+        <div className="rounded-lg border border-slate-200 bg-white">
+          <button
+            type="button"
+            onClick={() => focusItem(selectedModuleId === "basics" ? "" : "basics")}
+            className="flex w-full items-center justify-between px-3 py-2.5 text-left"
+          >
+            <span className="text-xs font-semibold text-slate-900">个人信息与照片</span>
+            {selectedModuleId === "basics" ? (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            )}
+          </button>
+          {selectedModuleId === "basics" && (
+            <div className="space-y-3 border-t border-slate-100 p-3">
+              {/* 个人照片上传与显示设置卡片 */}
+              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                <div
+                  className={`flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden border border-slate-300 bg-white ${
+                    doc.style.photo_shape === "circle"
+                      ? "h-14 w-14 rounded-full"
+                      : doc.style.photo_shape === "rounded"
+                      ? "rounded-md"
+                      : "rounded-[2px]"
+                  } ${photoUrl ? "" : "border-dashed text-slate-400"}`}
+                >
+                  {photoUrl ? (
+                    <img src={photoUrl} alt="个人照片" className="h-full w-full object-cover object-top" />
+                  ) : (
+                    <UserRound className="h-5 w-5" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={photoUploading}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#0f6eb4] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
+                    >
+                      <ImagePlus className="h-3 w-3" />
+                      {photoUploading ? "处理中..." : photoUrl ? "更换照片" : "上传照片"}
+                    </button>
+                    {photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDocument((d) => {
+                            d.basics.photo_asset_id = null;
+                            d.style.show_photo = false;
+                          })
+                        }
+                        className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        移除
+                      </button>
+                    )}
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={handlePhotoUpload}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-600">
+                    <label className="inline-flex cursor-pointer items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={doc.style.show_photo}
+                        onChange={(e) => updateStyle({ show_photo: e.target.checked })}
+                        className="h-3 w-3 rounded border-slate-300 text-[#0f6eb4]"
+                      />
+                      在简历中显示
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          ["rect", "直角"],
+                          ["rounded", "圆角"],
+                          ["circle", "圆形"],
+                        ] as Array<[PhotoShape, string]>
+                      ).map(([shape, label]) => (
+                        <button
+                          key={shape}
+                          type="button"
+                          onClick={() => updateStyle({ photo_shape: shape })}
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            (doc.style.photo_shape || "rect") === shape
+                              ? "bg-slate-900 text-white"
+                              : "bg-white text-slate-500 ring-1 ring-slate-200 hover:text-slate-800"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {photoErr && <div className="text-[10px] text-rose-600">{photoErr}</div>}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
               <FieldInput
                 label="姓名"
                 value={doc.basics.name}
@@ -295,12 +475,32 @@ const ResumeEditorPane: React.FC = () => {
                     const target = d.modules.find((m) => m.id === mod.id);
                     if (!target) return;
                     const nid = `it_${Date.now().toString(36)}`;
+                    const isExpLike =
+                      mod.type === "experience" ||
+                      mod.type === "work" ||
+                      mod.type === "projects" ||
+                      mod.type === "campus" ||
+                      mod.type === "custom";
                     target.items.push({
                       id: nid,
-                      title: mod.type === "projects" ? "新项目名称" : mod.type === "experience" ? "公司名称" : "新条目",
+                      title:
+                        mod.type === "projects"
+                          ? "新项目名称"
+                          : mod.type === "campus"
+                          ? "社团 / 组织名称"
+                          : mod.type === "job_intent" || mod.type === "exam_info"
+                          ? "字段名"
+                          : mod.type === "experience" || mod.type === "work"
+                          ? "公司名称"
+                          : "新条目",
                       subtitle: "",
-                      role: mod.type === "experience" ? "职位名称" : "",
-                      date_range: "2025.01 - 2025.06",
+                      role:
+                        mod.type === "experience" || mod.type === "work"
+                          ? "职位名称"
+                          : mod.type === "campus"
+                          ? "职务"
+                          : "",
+                      date_range: isExpLike || mod.type === "education" ? "2025.01 - 2025.06" : "",
                       school: mod.type === "education" ? "学校名称" : "",
                       tags: [],
                       major: "",
@@ -311,10 +511,12 @@ const ResumeEditorPane: React.FC = () => {
                       link_display: "",
                       link_url: "",
                       summary: "",
-                      bullets:
-                        mod.type === "experience" || mod.type === "projects"
-                          ? [{ id: `b_${nid}`, text: "", fact_refs: [], has_unconfirmed: false, slop_warnings: [] }]
-                          : [],
+                      bullets: isExpLike
+                        ? [{ id: `b_${nid}`, text: "", fact_refs: [], has_unconfirmed: false, slop_warnings: [] }]
+                        : [],
+                      bullets_style: "disc",
+                      text_align: "left",
+                      hidden: false,
                       fact_refs: [],
                     });
                   })
@@ -323,6 +525,15 @@ const ResumeEditorPane: React.FC = () => {
                   updateDocument((d) => {
                     const target = d.modules.find((m) => m.id === mod.id);
                     if (target) target.items = target.items.filter((it) => it.id !== itemId);
+                  })
+                }
+                onMoveItem={(itemId, dir) => moveEntry(mod.id, itemId, dir)}
+                onToggleItemHidden={(itemId) => toggleEntryHidden(mod.id, itemId)}
+                onRemoveModule={mod.type === "custom" ? () => removeModule(mod.id) : undefined}
+                onSetModuleAlign={(align) =>
+                  updateDocument((d) => {
+                    const target = d.modules.find((m) => m.id === mod.id);
+                    if (target) target.text_align = align;
                   })
                 }
                 onUpdateItem={(itemId, updater) =>
@@ -338,6 +549,7 @@ const ResumeEditorPane: React.FC = () => {
                 onToggleFactRef={(itemId, bulletId, factId) =>
                   toggleFactRefOnBullet(mod.id, itemId, bulletId, factId)
                 }
+                onFocusField={setActiveField}
                 factsById={factsById}
                 allFacts={facts}
               />
@@ -345,6 +557,7 @@ const ResumeEditorPane: React.FC = () => {
           </div>
         </SortableContext>
       </DndContext>
+      </div>
     </div>
   );
 };
@@ -356,12 +569,17 @@ interface SortableModuleCardProps {
   onToggleVisible: () => void;
   onRename: (title: string) => void;
   onUpdateSummary: (content: string) => void;
+  onSetModuleAlign: (align: TextAlign) => void;
   onAddItem: () => void;
   onRemoveItem: (itemId: string) => void;
+  onMoveItem: (itemId: string, dir: "up" | "down") => void;
+  onToggleItemHidden: (itemId: string) => void;
+  onRemoveModule?: () => void;
   onUpdateItem: (itemId: string, updater: (item: ResumeEntryItem) => void) => void;
   onAddBullet: (itemId: string) => void;
   onRemoveBullet: (itemId: string, bulletId: string) => void;
   onToggleFactRef: (itemId: string, bulletId: string, factId: string) => void;
+  onFocusField: (target: ActiveTextFieldTarget) => void;
   factsById: Record<string, FactItem>;
   allFacts: FactItem[];
 }
@@ -373,12 +591,17 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
   onToggleVisible,
   onRename,
   onUpdateSummary,
+  onSetModuleAlign,
   onAddItem,
   onRemoveItem,
+  onMoveItem,
+  onToggleItemHidden,
+  onRemoveModule,
   onUpdateItem,
   onAddBullet,
   onRemoveBullet,
   onToggleFactRef,
+  onFocusField,
   factsById,
   allFacts,
 }) => {
@@ -435,39 +658,115 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
         >
           {module.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
         </button>
+        {onRemoveModule && (
+          <button
+            type="button"
+            onClick={onRemoveModule}
+            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            title="删除自定义模块"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       {expanded && (
         <div className="space-y-3 border-t border-slate-100 p-3">
           <FieldInput label="模块标题" value={module.title} onChange={onRename} />
 
-          {module.type === "summary" ? (
+          {module.type === "summary" || module.type === "hobbies" ? (
             <BoldTextarea
-              label="个人定位（支持 **关键词** 加粗）"
+              label={module.type === "hobbies" ? "兴趣爱好内容" : "自我评价内容"}
               value={module.content}
               rows={3}
               onChange={onUpdateSummary}
+              textAlign={module.text_align || "left"}
+              onSetTextAlign={onSetModuleAlign}
+              onFocusField={onFocusField}
             />
           ) : (
             <div className="space-y-2.5">
-              {module.items.map((item) => (
+              {module.type === "custom" && (
+                <BoldTextarea
+                  label="模块说明（可选）"
+                  value={module.content}
+                  rows={2}
+                  onChange={onUpdateSummary}
+                  textAlign={module.text_align || "left"}
+                  onSetTextAlign={onSetModuleAlign}
+                  onFocusField={onFocusField}
+                />
+              )}
+              {module.items.map((item, itemIdx) => (
                 <div
                   key={item.id}
-                  className="rounded-md border border-slate-200 bg-slate-50/60 p-2.5 space-y-2"
+                  className={`rounded-md border border-slate-200 bg-slate-50/60 p-2.5 space-y-2 ${
+                    item.hidden ? "opacity-55" : ""
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[11px] font-semibold text-slate-700">
-                      {item.school || item.category || item.title || "未命名条目"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveItem(item.id)}
-                      className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="删除条目"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-[11px] font-semibold text-slate-700">
+                        {item.school || item.category || item.title || "未命名条目"}
+                      </span>
+                      {item.hidden && (
+                        <span className="shrink-0 rounded bg-slate-200 px-1 text-[9.5px] text-slate-500">
+                          已隐藏
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={itemIdx === 0}
+                        onClick={() => onMoveItem(item.id, "up")}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-30"
+                        title="上移"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={itemIdx === module.items.length - 1}
+                        onClick={() => onMoveItem(item.id, "down")}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-30"
+                        title="下移"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleItemHidden(item.id)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                        title={item.hidden ? "在简历中显示" : "临时隐藏此条"}
+                      >
+                        {item.hidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveItem(item.id)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="删除条目"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
+
+                  {(module.type === "job_intent" || module.type === "exam_info") && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <FieldInput
+                        label="标签名称"
+                        value={item.title}
+                        onChange={(v) => onUpdateItem(item.id, (it) => { it.title = v; })}
+                      />
+                      <FieldInput
+                        label="对应内容"
+                        value={item.detail}
+                        onChange={(v) => onUpdateItem(item.id, (it) => { it.detail = v; })}
+                      />
+                    </div>
+                  )}
 
                   {module.type === "education" && (
                     <div className="grid grid-cols-2 gap-1.5">
@@ -475,11 +774,6 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                         label="学校"
                         value={item.school}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.school = v; })}
-                      />
-                      <FieldInput
-                        label="时间"
-                        value={item.date_range}
-                        onChange={(v) => onUpdateItem(item.id, (it) => { it.date_range = v; })}
                       />
                       <FieldInput
                         label="专业"
@@ -491,11 +785,20 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                         value={item.degree}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.degree = v; })}
                       />
+                      <DateRangeInput
+                        label="就读时间"
+                        value={item.date_range}
+                        onChange={(v) => onUpdateItem(item.id, (it) => { it.date_range = v; })}
+                      />
                       <div className="col-span-2">
-                        <FieldInput
+                        <BoldTextarea
                           label="GPA 与主修课程"
                           value={item.detail}
+                          rows={2}
                           onChange={(v) => onUpdateItem(item.id, (it) => { it.detail = v; })}
+                          textAlign={item.text_align || "left"}
+                          onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
+                          onFocusField={onFocusField}
                         />
                       </div>
                     </div>
@@ -513,6 +816,9 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                         value={item.skills_text}
                         rows={2}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.skills_text = v; })}
+                        textAlign={item.text_align || "left"}
+                        onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
+                        onFocusField={onFocusField}
                       />
                     </div>
                   )}
@@ -539,42 +845,58 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                     </div>
                   )}
 
-                  {(module.type === "experience" || module.type === "projects" || module.type === "custom") && (
+                  {(module.type === "experience" ||
+                    module.type === "work" ||
+                    module.type === "projects" ||
+                    module.type === "campus" ||
+                    module.type === "custom") && (
                     <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-1.5">
                         <FieldInput
-                          label={module.type === "projects" ? "项目名称" : "公司/组织"}
+                          label={
+                            module.type === "projects"
+                              ? "项目名称"
+                              : module.type === "campus"
+                              ? "组织 / 社团"
+                              : "公司/组织"
+                          }
                           value={item.title}
                           onChange={(v) => onUpdateItem(item.id, (it) => { it.title = v; })}
-                        />
-                        <FieldInput
-                          label="起止时间"
-                          value={item.date_range}
-                          onChange={(v) => onUpdateItem(item.id, (it) => { it.date_range = v; })}
                         />
                         <FieldInput
                           label="角色 / 职位"
                           value={item.role}
                           onChange={(v) => onUpdateItem(item.id, (it) => { it.role = v; })}
                         />
-                        <FieldInput
-                          label="仓库/链接"
-                          value={item.link_display}
-                          onChange={(v) =>
-                            onUpdateItem(item.id, (it) => {
-                              it.link_display = v;
-                              it.link_url = v ? (v.startsWith("http") ? v : `https://${v}`) : "";
-                            })
-                          }
+                        <DateRangeInput
+                          label="起止时间"
+                          value={item.date_range}
+                          onChange={(v) => onUpdateItem(item.id, (it) => { it.date_range = v; })}
                         />
+                        <div className="col-span-2">
+                          <FieldInput
+                            label="仓库/链接"
+                            value={item.link_display}
+                            onChange={(v) =>
+                              onUpdateItem(item.id, (it) => {
+                                it.link_display = v;
+                                it.link_url = v ? (v.startsWith("http") ? v : `https://${v}`) : "";
+                              })
+                            }
+                          />
+                        </div>
                       </div>
-                      <FieldInput
+                      <BoldTextarea
                         label="一句话背景（可选）"
                         value={item.summary}
+                        rows={1}
                         onChange={(v) => onUpdateItem(item.id, (it) => { it.summary = v; })}
+                        textAlign={item.text_align || "left"}
+                        onSetTextAlign={(a) => onUpdateItem(item.id, (it) => { it.text_align = a; })}
+                        onFocusField={onFocusField}
                       />
 
-                      {/* 经历要点与证据来源 */}
+                      {/* 经历要点与来源 */}
                       <div className="space-y-2 pt-1">
                         {item.bullets.map((b, bIdx) => (
                           <div key={b.id} className="rounded border border-slate-200 bg-white p-2">
@@ -586,6 +908,15 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                               factRefs={b.fact_refs}
                               factsById={factsById}
                               allFacts={allFacts}
+                              bulletsStyle={item.bullets_style || "disc"}
+                              onSetBulletsStyle={(bs) =>
+                                onUpdateItem(item.id, (it) => { it.bullets_style = bs; })
+                              }
+                              textAlign={item.text_align || "left"}
+                              onSetTextAlign={(a) =>
+                                onUpdateItem(item.id, (it) => { it.text_align = a; })
+                              }
+                              onFocusField={onFocusField}
                               onChange={(text) =>
                                 onUpdateItem(item.id, (it) => {
                                   const target = it.bullets.find((x) => x.id === b.id);
@@ -634,6 +965,11 @@ interface BulletEditorRowProps {
   factRefs: string[];
   factsById: Record<string, FactItem>;
   allFacts: FactItem[];
+  bulletsStyle: BulletsStyle;
+  onSetBulletsStyle: (s: BulletsStyle) => void;
+  textAlign: TextAlign;
+  onSetTextAlign: (a: TextAlign) => void;
+  onFocusField: (target: ActiveTextFieldTarget) => void;
   onChange: (next: string) => void;
   onRemove: () => void;
   onToggleRef: (factId: string) => void;
@@ -647,11 +983,22 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   factRefs,
   factsById,
   allFacts,
+  bulletsStyle,
+  onSetBulletsStyle,
+  textAlign,
+  onSetTextAlign,
+  onFocusField,
   onChange,
   onRemove,
   onToggleRef,
 }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const valRef = useRef(value);
+  valRef.current = value;
+  const bsRef = useRef(bulletsStyle);
+  bsRef.current = bulletsStyle;
+  const taRef = useRef(textAlign);
+  taRef.current = textAlign;
   const [rewriting, setRewriting] = useState(false);
   const [proposal, setProposal] = useState<BulletRewriteResponse | null>(null);
 
@@ -727,8 +1074,19 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
         ref={ref}
         rows={3}
         value={value}
+        onFocus={() =>
+          onFocusField({
+            getEl: () => ref.current,
+            getValue: () => valRef.current,
+            apply: onChange,
+            getBulletsStyle: () => bsRef.current,
+            setBulletsStyle: onSetBulletsStyle,
+            getTextAlign: () => taRef.current,
+            setTextAlign: onSetTextAlign,
+          })
+        }
         onChange={(e) => onChange(e.target.value)}
-        placeholder="采用「问题/动作 + 技术方案 + 可验证结果」写法，**双星号**内文字加粗"
+        placeholder="写清做了什么、用了什么技术、达成什么结果；用 **关键词** 加粗重点"
         className={`w-full resize-y rounded border px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4] ${
           hasUnconfirmed
             ? "border-amber-300 bg-amber-50/40"
@@ -740,9 +1098,9 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
       {proposal && (
         <div className="rounded-md border border-sky-200 bg-sky-50/60 p-2 text-[11px]">
           <div className="mb-1 flex items-center justify-between text-[10px] text-[#0f6eb4]">
-            <span>改写建议（已过反套话校验）</span>
+            <span>改写建议</span>
             {proposal.slop_fixed_count > 0 && (
-              <span>已净化 {proposal.slop_fixed_count} 处</span>
+              <span>已优化 {proposal.slop_fixed_count} 处表达</span>
             )}
           </div>
           <p className="leading-snug text-slate-800">{proposal.rewritten_text}</p>
@@ -771,7 +1129,7 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
         <div className="flex flex-wrap gap-1 text-[10px]">
           {hasUnconfirmed && (
             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
-              含【待确认】指标
+              含待确认内容
             </span>
           )}
           {slopWarnings.map((w, i) => (
@@ -806,8 +1164,15 @@ const BoldTextarea: React.FC<{
   value: string;
   rows?: number;
   onChange: (value: string) => void;
-}> = ({ label, value, rows = 2, onChange }) => {
+  textAlign?: TextAlign;
+  onSetTextAlign?: (align: TextAlign) => void;
+  onFocusField?: (target: ActiveTextFieldTarget) => void;
+}> = ({ label, value, rows = 2, onChange, textAlign = "left", onSetTextAlign, onFocusField }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const valRef = useRef(value);
+  valRef.current = value;
+  const taRef = useRef(textAlign);
+  taRef.current = textAlign;
   return (
     <div>
       <div className="mb-0.5 flex items-center justify-between">
@@ -825,6 +1190,15 @@ const BoldTextarea: React.FC<{
         ref={ref}
         rows={rows}
         value={value}
+        onFocus={() =>
+          onFocusField?.({
+            getEl: () => ref.current,
+            getValue: () => valRef.current,
+            apply: onChange,
+            getTextAlign: () => taRef.current,
+            setTextAlign: onSetTextAlign,
+          })
+        }
         onChange={(e) => onChange(e.target.value)}
         className="w-full resize-y rounded border border-slate-200 bg-white px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-800 outline-none focus:border-[#0f6eb4]"
       />
@@ -952,7 +1326,7 @@ const FactVaultPane: React.FC = () => {
           >
             <span className="inline-flex items-center gap-1.5">
               <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
-              发现 {conflicts.length} 组跨源信息冲突，点击核对合并
+              发现 {conflicts.length} 处信息不一致，点击核对
             </span>
             <span className="text-[11px] underline">处理</span>
           </button>
@@ -965,7 +1339,7 @@ const FactVaultPane: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setFilter({ searchQuery: e.target.value })}
-              placeholder="搜索事实标题或来源..."
+              placeholder="搜索资料标题或来源..."
               className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pl-7 pr-2 text-xs outline-none focus:border-[#0f6eb4] focus:bg-white"
             />
           </div>
@@ -1015,7 +1389,7 @@ const FactVaultPane: React.FC = () => {
               <input
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="事实标题"
+                placeholder="资料标题"
                 className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs"
               />
             </div>
@@ -1023,7 +1397,7 @@ const FactVaultPane: React.FC = () => {
               value={newExcerpt}
               onChange={(e) => setNewExcerpt(e.target.value)}
               rows={2}
-              placeholder="原文摘录或量化依据说明"
+              placeholder="具体内容或数据说明"
               className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs"
             />
             <div className="flex justify-end gap-1.5">
@@ -1038,7 +1412,7 @@ const FactVaultPane: React.FC = () => {
                 type="submit"
                 className="rounded bg-[#0f6eb4] px-2.5 py-1 text-xs font-medium text-white"
               >
-                存入档案库
+                保存
               </button>
             </div>
           </form>
@@ -1077,7 +1451,7 @@ const FactVaultPane: React.FC = () => {
                   {fact.verification_status === "verified" ? (
                     <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.2 text-[10px] text-emerald-700">
                       <CheckCircle2 className="h-2.5 w-2.5" />
-                      已核验
+                      已确认
                     </span>
                   ) : fact.verification_status === "ignored" ? (
                     <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] text-slate-400">
@@ -1108,7 +1482,7 @@ const FactVaultPane: React.FC = () => {
                     onClick={() => void setFactStatus(fact.id, "verified")}
                     className="rounded px-1.5 py-0.5 text-emerald-700 hover:bg-emerald-50"
                   >
-                    核验
+                    确认
                   </button>
                 )}
                 {fact.fact_type !== "id_photo" && fact.fact_type !== "profile" && (
@@ -1127,7 +1501,7 @@ const FactVaultPane: React.FC = () => {
           );
         })}
         {filtered.length === 0 && (
-          <div className="py-8 text-center text-xs text-slate-400">暂无匹配的事实卡片</div>
+          <div className="py-8 text-center text-xs text-slate-400">暂无匹配的资料</div>
         )}
       </div>
     </div>

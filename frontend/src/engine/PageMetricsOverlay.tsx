@@ -70,7 +70,7 @@ export const PageMetricsOverlay: React.FC<PageMetricsOverlayProps> = ({
         >
           <div className="w-full border-t-2 border-dashed border-rose-500/80" />
           <span className="absolute right-2 -top-5 rounded bg-rose-600 px-2 py-0.5 text-[10px] font-medium text-white shadow-sm">
-            第 {idx} 页边界 · 297mm（以下内容将换页）
+            第 {idx} 页底线（以下内容会换到下一页）
           </span>
         </div>
       ))}

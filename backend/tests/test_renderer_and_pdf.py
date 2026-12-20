@@ -51,3 +51,99 @@ def test_editable_html_export(client: TestClient) -> None:
     assert "contenteditable=\"true\"" in resp.text
     assert "window.print()" in resp.text
     assert "repocv-edit-bar" in resp.text
+
+
+def test_rich_text_new_modules_hidden_and_inline_image(client: TestClient) -> None:
+    import io
+    from PIL import Image
+    from app.schemas.resume import BulletItem, ResumeEntryItem, ResumeModule, StyleConfig
+    from app.services.anti_slop_guard import lint_text
+    from app.services.renderer import render_inline_text
+
+    # 内联图片上传接口
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 200), color=(15, 110, 180)).save(buf, format="PNG")
+    up = client.post(
+        "/api/v1/assets/inline-image",
+        files={"file": ("arch.png", buf.getvalue(), "image/png")},
+    )
+    assert up.status_code == 200
+    data = up.json()
+    assert data["url"].startswith("/api/v1/assets/")
+    assert data["width"] == 400 and data["height"] == 200
+
+    # 安全富文本解析 + XSS 防护
+    sample = (
+        '**加粗** *斜体* <u>下划线</u> <sup>2</sup> <sub>n</sub> '
+        '<span style="color:#0f6eb4">蓝字</span> <span style="font-size:10.5pt">大字</span> '
+        '[主页](https://example.com) ![图](' + data["url"] + ') <script>alert(1)</script>'
+    )
+    rendered = render_inline_text(sample)
+    assert "<strong>加粗</strong>" in rendered
+    assert "<em>斜体</em>" in rendered
+    assert "<u>下划线</u>" in rendered
+    assert "<sup>2</sup>" in rendered
+    assert "<sub>n</sub>" in rendered
+    assert 'style="color:#0f6eb4"' in rendered
+    assert 'style="font-size:10.5pt"' in rendered
+    assert '<a href="https://example.com"' in rendered
+    assert 'class="rc-inline-img"' in rendered
+    assert "<script>" not in rendered and "&lt;script&gt;" in rendered
+
+    # lint_text 剥离富文本标记后不误报源码路径
+    issues = lint_text(sample)
+    assert not any(i.category == "code_leak" for i in issues)
+
+    # 新模块类型、hidden 条目过滤与外观属性
+    doc = ResumeDocument(
+        modules=[
+            ResumeModule(
+                id="m_ji",
+                type="job_intent",
+                title="求职意向",
+                order=0,
+                items=[ResumeEntryItem(id="ji1", title="意向岗位", detail="后端开发")],
+            ),
+            ResumeModule(
+                id="m_camp",
+                type="campus",
+                title="校园经历",
+                order=1,
+                items=[
+                    ResumeEntryItem(
+                        id="c1",
+                        title="可见社团",
+                        bullets_style="decimal",
+                        text_align="justify",
+                        bullets=[BulletItem(id="b1", text="组织技术分享")],
+                    ),
+                    ResumeEntryItem(id="c2", title="隐藏社团", hidden=True),
+                ],
+            ),
+            ResumeModule(
+                id="m_hob",
+                type="hobbies",
+                title="兴趣爱好",
+                order=2,
+                content="开源阅读与跑步",
+            ),
+        ],
+        style=StyleConfig(
+            template_id="minimal-ats",
+            show_photo=True,
+            font_family="serif",
+            header_style="pill",
+            photo_shape="circle",
+        ),
+    )
+    html_out = render_resume_html(doc, doc.style, title="新模块测试")
+    assert 'data-font="serif"' in html_out
+    assert 'data-header-style="pill"' in html_out
+    assert 'data-photo-shape="circle"' in html_out
+    assert "rc-has-photo" in html_out
+    assert "rc-kv-grid" in html_out
+    assert "rc-bullets-decimal" in html_out
+    assert "rc-align-justify" in html_out
+    assert "可见社团" in html_out
+    assert "隐藏社团" not in html_out
+    assert "开源阅读与跑步" in html_out

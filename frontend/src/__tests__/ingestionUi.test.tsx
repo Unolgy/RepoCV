@@ -43,14 +43,14 @@ describe("Phase 2 取证与多模态导入界面", () => {
     await waitFor(() => {
       expect(screen.getByText("local/core-rag")).toBeInTheDocument();
     });
-    expect(screen.getByText("S 级核心")).toBeInTheDocument();
-    expect(screen.getByText("已勾选 1 个待深读")).toBeInTheDocument();
+    expect(screen.getByText("推荐项目")).toBeInTheDocument();
+    expect(screen.getByText("已选择 1 个仓库")).toBeInTheDocument();
   });
 
   it("渲染多模态导入弹窗并支持切换本地路径直扫模式", async () => {
     render(<FolderIngestModal onClose={() => {}} />);
-    expect(screen.getByText("个人资料多模态批量导入")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("本机目录路径直扫"));
+    expect(screen.getByText("导入本地资料")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("扫描本地文件夹"));
     expect(screen.getByPlaceholderText(/输入本地资料目录路径/)).toBeInTheDocument();
   });
 });

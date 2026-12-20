@@ -1,4 +1,4 @@
-"""副驾驶核心服务：行内润色/压缩/换动词、L2 压行 Diff 与流式 SSE 对话。"""
+"""简历助手核心服务：行内润色/压缩/换动词、L2 压行 Diff 与流式 SSE 对话。"""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def iter_copilot_chat_sse(
     resume_row: ResumeVersion,
     req: CopilotChatRequest,
 ) -> Iterator[str]:
-    """生成右栏副驾驶流式 SSE 回复（含证据引用、文本流与可一键采纳的补丁建议）。"""
+    """生成右栏简历助手流式 SSE 回复（含证据引用、文本流与可一键采纳的补丁建议）。"""
     doc = ResumeDocument.model_validate(resume_row.document_json)
     lint = lint_document(doc)
 
@@ -186,7 +186,7 @@ def iter_copilot_chat_sse(
             f"已绑定事实来源：{', '.join(f.title for f in facts[:5]) or '暂无'}",
         ]
         parsed = llm.chat_json(
-            "你是 RepoCV 简历副驾驶。结合用户问题与体检上下文，给出简明务实的修改建议，禁止浮夸词汇与编造数字。"
+            "你是 RepoCV 简历助手。结合用户问题与体检上下文，给出简明务实的修改建议，禁止浮夸词汇与编造数字。"
             '输出 JSON：{"reply":"..."}。',
             "\n".join(summary_lines) + f"\n\n用户提问：{req.message}",
             temperature=0.3,
@@ -196,7 +196,7 @@ def iter_copilot_chat_sse(
 
     if not reply:
         lines = [
-            f"已结合当前简历（体检 **{lint.score} 分**，绑定 **{len(citations)} 条**事实依据）完成快速诊断：",
+            f"已完成当前简历检查（内容分 **{lint.score} 分**）：",
         ]
         if lint.unconfirmed_count > 0:
             lines.append(f"• 发现 **{lint.unconfirmed_count} 处【待确认】** 占位指标，正式导出 PDF 前请核实或改为定性表述。")
@@ -207,7 +207,7 @@ def iter_copilot_chat_sse(
             lines.append("• 当前内容干净无套话与源码泄漏，建议进一步结合目标岗位 JD 检查关键词覆盖。")
         q_low = req.message.lower()
         if any(k in q_low for k in ("一页", "压", "长", "溢出")):
-            lines.append("• 可点击上方「控页与体检 → 生成 L1 无损收敛方案」，或直接采纳下方 L2 压行精简建议。")
+            lines.append("• 可点击上方「排版检查 → 自动微调排版间距」，或使用「查找可精简句子」来压缩篇幅。")
         if citations:
             lines.append(f"• 本次核验参考了：{ '、'.join(c['title'] for c in citations[:3]) }。")
         reply = "\n".join(lines)

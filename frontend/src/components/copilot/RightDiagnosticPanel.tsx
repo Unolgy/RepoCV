@@ -35,11 +35,11 @@ export const RightDiagnosticPanel: React.FC = () => {
   const [l2Diffs, setL2Diffs] = useState<L2TrimDiffItem[]>([]);
   const [l2Loading, setL2Loading] = useState(false);
 
-  // 副驾驶对话状态
+  // AI 助手对话状态
   const [messages, setMessages] = useState<CopilotChatMessage[]>([
     {
       role: "assistant",
-      content: "我可以帮你诊断当前简历的【待确认】项、套话风险、一页控页策略或提出可一键采纳的精简补丁。",
+      content: "我可以帮你检查简历内容、优化项目描述，或者帮你把简历调整到合适页数。",
     },
   ]);
   const [input, setInput] = useState("");
@@ -164,7 +164,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             }`}
           >
             <Minimize2 className="h-3.5 w-3.5" />
-            控页与体检
+            排版检查
           </button>
           <button
             type="button"
@@ -176,7 +176,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
-            副驾驶对话
+            AI 助手
           </button>
         </div>
         {tab === "diag" && (
@@ -198,7 +198,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             <div className="mb-2 flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Minimize2 className="h-3.5 w-3.5 text-[#0f6eb4]" />
-                智能一页收敛
+                智能一页
               </span>
               <select
                 value={activeVersion.target_pages}
@@ -237,7 +237,7 @@ export const RightDiagnosticPanel: React.FC = () => {
                 className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[#0f6eb4]/30 bg-white px-2.5 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-50 disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {planning ? "测算中..." : "生成 L1 无损收敛方案"}
+                {planning ? "测算中..." : "自动微调排版间距"}
               </button>
               <button
                 type="button"
@@ -246,7 +246,7 @@ export const RightDiagnosticPanel: React.FC = () => {
                 className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 {l2Loading && <Loader2 className="h-3 w-3 animate-spin" />}
-                生成 L2 孤字压行 Diff
+                查找可精简句子
               </button>
             </div>
 
@@ -288,7 +288,7 @@ export const RightDiagnosticPanel: React.FC = () => {
                   <div className="text-emerald-700">
                     {plan.fits_target
                       ? "当前版面已处于目标页数内，无需额外压缩。"
-                      : "已逼近最小可读样式底线（8.2pt），建议使用下方 L2 压行精简。"}
+                      : "排版间距已接近最小可读范围（8.2pt），建议精简部分文字内容。"}
                   </div>
                 )}
               </div>
@@ -297,7 +297,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             {l2Diffs.length > 0 && (
               <div className="mt-2.5 space-y-2 border-t border-slate-200 pt-2.5">
                 <div className="text-[11px] font-semibold text-slate-700">
-                  L2 压行精简建议（{l2Diffs.length}）
+                  文字精简建议（{l2Diffs.length}）
                 </div>
                 {l2Diffs.map((diff) => (
                   <div key={diff.bullet_id} className="rounded-md border border-slate-200 bg-white p-2 text-[10.5px]">
@@ -326,7 +326,7 @@ export const RightDiagnosticPanel: React.FC = () => {
           {/* 防幻觉与去 AI 味体检卡片 */}
           <div className="rounded-lg border border-slate-200 bg-white p-3">
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800">防幻觉与文本体检</span>
+              <span className="text-xs font-semibold text-slate-800">内容检查</span>
               <span className={`rounded border px-2 py-0.5 text-xs font-semibold tabular-nums ${scoreTone}`}>
                 {score} 分
               </span>
@@ -335,7 +335,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             {!lintReport || lintReport.issues.length === 0 ? (
               <div className="flex items-start gap-2 rounded-md bg-emerald-50 p-2.5 text-xs text-emerald-800">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                <span>未检出【待确认】占位符、源码文件名泄漏或模板化套话，可直接导出投递。</span>
+                <span>内容检查通过，未发现待确认项或异常表述，可直接导出。</span>
               </div>
             ) : (
               <div className="space-y-2">
@@ -383,10 +383,10 @@ export const RightDiagnosticPanel: React.FC = () => {
           </div>
         </div>
       ) : (
-        /* 副驾驶 SSE 流式对话面板 */
+        /* AI 助手 SSE 流式对话面板 */
         <div className="flex flex-1 flex-col overflow-hidden">
           <div className="flex flex-wrap gap-1.5 border-b border-slate-100 p-2.5">
-            {["体检当前简历风险", "怎么压缩为一页", "检查量化指标依据"].map((quick) => (
+            {["检查简历常见问题", "怎么压缩为一页", "检查数据是否真实"].map((quick) => (
               <button
                 key={quick}
                 type="button"
@@ -417,7 +417,7 @@ export const RightDiagnosticPanel: React.FC = () => {
                         key={c.fact_id}
                         className="rounded bg-white px-1.5 py-0.2 text-[9.5px] text-slate-500 ring-1 ring-slate-200"
                       >
-                        依据：{c.title.slice(0, 14)}
+                        来源：{c.title.slice(0, 14)}
                       </span>
                     ))}
                   </div>
@@ -458,7 +458,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="输入问题（如：检查项目量化）..."
+              placeholder="输入问题，例如：帮我精简第一段项目经历..."
               className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] focus:bg-white"
             />
             <button

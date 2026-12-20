@@ -239,6 +239,77 @@ def upload_id_photo(
     )
 
 
+@router.post("/assets/inline-image")
+def upload_inline_image(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> dict[str, str | int]:
+    """上传简历正文内联图片（保留原比例，宽超过 1600px 自动等比缩放）。"""
+    raw = file.file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="图片大小不能超过 10MB")
+
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGB")
+        w, h = img.size
+        if w > 1600:
+            new_h = max(1, int(round(h * (1600.0 / w))))
+            img = img.resize((1600, new_h), Image.Resampling.LANCZOS)
+            w, h = img.size
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"无法识别图片文件: {exc}") from exc
+
+    sha = hashlib.sha256(raw).hexdigest()
+    existing = db.query(IngestedAsset).filter(IngestedAsset.sha256 == sha).first()
+    if existing and existing.stored_path and Path(existing.stored_path).is_file():
+        return {
+            "asset_id": existing.id,
+            "url": f"/api/v1/assets/{existing.id}/file?variant=original",
+            "width": w,
+            "height": h,
+        }
+
+    asset_id = f"asset_img_{uuid.uuid4().hex[:8]}"
+    ext = Path(file.filename or "image.png").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        ext = ".png"
+    out_path = config.vault_files_dir / f"{asset_id}_inline{ext}"
+    if ext in (".jpg", ".jpeg"):
+        img.convert("RGB").save(out_path, format="JPEG", quality=90)
+    elif ext == ".webp":
+        img.save(out_path, format="WEBP", quality=90)
+    else:
+        img.save(out_path, format="PNG")
+
+    asset = IngestedAsset(
+        id=asset_id,
+        file_path=file.filename or f"image{ext}",
+        file_name=file.filename or f"image{ext}",
+        sha256=sha,
+        mime_type=file.content_type or "image/png",
+        file_size=out_path.stat().st_size,
+        asset_category="project_screenshot",
+        stored_path=str(out_path),
+        cropped_path="",
+        extracted_text="",
+        vlm_json={"width": w, "height": h},
+        parse_status="done",
+    )
+    db.add(asset)
+    db.commit()
+
+    return {
+        "asset_id": asset_id,
+        "url": f"/api/v1/assets/{asset_id}/file?variant=original",
+        "width": w,
+        "height": h,
+    }
+
+
 @router.get("/assets/{asset_id}/file")
 def get_asset_file(
     asset_id: str,

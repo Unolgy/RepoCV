@@ -145,7 +145,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <FolderOpen className="h-4.5 w-4.5 text-[#0f6eb4]" />
-            <h2 className="text-sm font-semibold text-slate-900">个人资料多模态批量导入</h2>
+            <h2 className="text-sm font-semibold text-slate-900">导入本地资料</h2>
           </div>
           <button
             type="button"
@@ -171,9 +171,9 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
             >
               <span className="inline-flex items-center gap-1.5">
                 <AlertCircle className="h-4 w-4 text-amber-600" />
-                当前有 {conflictsCount} 组跨源信息冲突待人工勾选采信
+                发现 {conflictsCount} 处信息不一致，请核对
               </span>
-              <span className="underline">去合并</span>
+              <span className="underline">去核对</span>
             </button>
           )}
 
@@ -189,7 +189,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                     : "border border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                拖拽 / 选文件夹上传
+                上传文件
               </button>
               <button
                 type="button"
@@ -200,7 +200,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                     : "border border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                本机目录路径直扫
+                扫描本地文件夹
               </button>
             </div>
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
@@ -210,7 +210,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                 onChange={(e) => setForceRescan(e.target.checked)}
                 className="rounded border-slate-300"
               />
-              忽略 SHA256 缓存强制重扫
+              强制重新识别全部文件
             </label>
           </div>
 
@@ -238,7 +238,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                 拖拽旧简历、证书、成绩单、项目截图或证件照至此，或点击批量选择
               </div>
               <p className="mt-1 text-[11px] text-slate-500">
-                支持 PDF / DOCX / MD / TXT / JPG / PNG / WebP · 按文件内容 SHA256 自动增量去重
+                支持 PDF、Word、Markdown、TXT 及常见图片格式，已识别过的文件会自动跳过
               </p>
               <input
                 ref={fileInputRef}
@@ -270,7 +270,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-2 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                 >
                   {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  开始直扫
+                  开始扫描
                 </button>
               </div>
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
@@ -292,9 +292,9 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                 <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   <span>
-                    扫描完成：解析 {String(summary.parsed_count ?? 0)} 个文件，缓存跳过{" "}
-                    {String(summary.cached_skipped ?? 0)} 个，新增事实{" "}
-                    {String(summary.facts_created ?? 0)} 条。
+                    扫描完成：新增解析 {String(summary.parsed_count ?? 0)} 个文件，跳过未变更文件{" "}
+                    {String(summary.cached_skipped ?? 0)} 个，提取{" "}
+                    {String(summary.facts_created ?? 0)} 条资料。
                   </span>
                 </div>
               )}
@@ -320,7 +320,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
           {/* 已导入多模态资产列表 */}
           <div>
             <div className="mb-2 text-xs font-semibold text-slate-800">
-              已识别资产台账（{assets.length}）
+              已导入文件（{assets.length}）
             </div>
             {assets.length === 0 ? (
               <div className="rounded-xl border border-slate-200 py-8 text-center text-xs text-slate-400">
@@ -358,7 +358,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                           </span>
                         </div>
                         <p className="line-clamp-2 text-[10.5px] leading-snug text-slate-500">
-                          {asset.extracted_text || `SHA256: ${asset.sha256.slice(0, 12)}`}
+                          {asset.extracted_text || "暂无文字摘要"}
                         </p>
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           {asset.asset_category === "id_photo" && (
@@ -377,7 +377,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                               onChange={(e) => void handleLinkProject(asset.id, e.target.value)}
                               className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] text-slate-700"
                             >
-                              <option value="">关联到项目卡片...</option>
+                              <option value="">关联到项目...</option>
                               {projectFacts.map((pf) => (
                                 <option key={pf.id} value={pf.id}>
                                   {pf.title}

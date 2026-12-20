@@ -99,10 +99,10 @@ describe("Phase 3 求职工具箱界面", () => {
   it("支持 JD 四维评分图表、HR 开场白与面试题库标签切换", async () => {
     render(<CareerToolboxModal onClose={() => {}} />);
 
-    fireEvent.change(screen.getByPlaceholderText(/粘贴目标岗位职责与任职要求/), {
+    fireEvent.change(screen.getByPlaceholderText(/粘贴目标岗位的职责与任职要求/), {
       target: { value: "负责企业级 RAG 后端研发，熟悉 Python、FastAPI、Kubernetes。" },
     });
-    fireEvent.click(screen.getByText("开始诊断评分"));
+    fireEvent.click(screen.getByText("开始分析"));
 
     await waitFor(() => {
       expect(screen.getByText("84")).toBeInTheDocument();
@@ -111,14 +111,14 @@ describe("Phase 3 求职工具箱界面", () => {
     expect(screen.getByText("Kubernetes")).toBeInTheDocument();
     expect(screen.getByText(/企业研发文档 RAG 平台/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("HR 开场白"));
-    fireEvent.click(screen.getByText("生成破冰开场白"));
+    fireEvent.click(screen.getByText("打招呼话术"));
+    fireEvent.click(screen.getByText("生成话术"));
     await waitFor(() => {
       expect(screen.getByText(/我对贵司 AI 应用工程师岗位很感兴趣/)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText("面试防坑题库"));
-    fireEvent.click(screen.getByText("生成防坑题库"));
+    fireEvent.click(screen.getByText("面试模拟题"));
+    fireEvent.click(screen.getByText("生成面试题"));
     await waitFor(() => {
       expect(screen.getByText("为什么用 BM25 + 向量双路召回？")).toBeInTheDocument();
     });

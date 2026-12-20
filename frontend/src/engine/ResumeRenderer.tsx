@@ -3,70 +3,24 @@ import type { ResumeDocument, ResumeEntryItem, ResumeModule, StyleConfig } from 
 import { buildStyleVars, ensureTemplateStylesInjected, getTemplateMeta } from "./templateLoader";
 import type { TemplateMeta } from "../types/template";
 
-const SIDEBAR_MODULE_TYPES = new Set(["skills", "education", "awards", "certifications"]);
+import { renderRichInline, sanitizeLinkUrl } from "./richText";
+
+const SIDEBAR_MODULE_TYPES = new Set([
+  "skills",
+  "education",
+  "awards",
+  "certifications",
+  "job_intent",
+  "exam_info",
+]);
 
 export function sanitizeUrl(url: string): string {
-  const clean = (url || "").trim();
-  if (!clean) return "";
-  if (/^(https?:\/\/|mailto:|tel:)/i.test(clean)) return clean;
-  if (clean.includes(".") && !clean.includes(" ")) return `https://${clean}`;
-  return "";
+  return sanitizeLinkUrl(url);
 }
 
-/** 安全渲染内联 **加粗** 与 【待确认】 提醒标，绝不使用 dangerouslySetInnerHTML。 */
+/** 安全渲染内联富文本与 【待确认】 提醒标，绝不使用 dangerouslySetInnerHTML。 */
 export function renderInlineNodes(text: string): React.ReactNode[] {
-  const parts: React.ReactNode[] = [];
-  const boldRegex = /\*\*([^*]+)\*\*/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-
-  const pushPlainWithUnconfirmed = (chunk: string) => {
-    const markerRegex = /(【待确认】|\[待确认\])/g;
-    let mLast = 0;
-    let m: RegExpExecArray | null;
-    while ((m = markerRegex.exec(chunk)) !== null) {
-      if (m.index > mLast) parts.push(chunk.slice(mLast, m.index));
-      parts.push(
-        <span key={`uc_${keyIdx++}`} className="rc-unconfirmed">
-          {m[0]}
-        </span>
-      );
-      mLast = m.index + m[0].length;
-    }
-    if (mLast < chunk.length) parts.push(chunk.slice(mLast));
-  };
-
-  while ((match = boldRegex.exec(text || "")) !== null) {
-    if (match.index > lastIndex) {
-      pushPlainWithUnconfirmed(text.slice(lastIndex, match.index));
-    }
-    parts.push(<strong key={`b_${keyIdx++}`}>{renderUnconfirmedOnly(match[1], `bi_${keyIdx}`)}</strong>);
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < (text || "").length) {
-    pushPlainWithUnconfirmed(text.slice(lastIndex));
-  }
-  return parts;
-}
-
-function renderUnconfirmedOnly(chunk: string, prefix: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  const markerRegex = /(【待确认】|\[待确认\])/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let i = 0;
-  while ((m = markerRegex.exec(chunk)) !== null) {
-    if (m.index > last) out.push(chunk.slice(last, m.index));
-    out.push(
-      <span key={`${prefix}_${i++}`} className="rc-unconfirmed">
-        {m[0]}
-      </span>
-    );
-    last = m.index + m[0].length;
-  }
-  if (last < chunk.length) out.push(chunk.slice(last));
-  return out;
+  return renderRichInline(text);
 }
 
 interface ResumeRendererProps {
@@ -105,12 +59,28 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     if (!activeStyle.show_photo || !meta.supports_photo) return null;
     if (photoUrl) {
       return (
-        <div className="rc-photo-box">
+        <div
+          className="rc-photo-box rc-clickable"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectModule?.("basics", null);
+          }}
+        >
           <img src={photoUrl} alt="证件照" />
         </div>
       );
     }
-    return <div className="rc-photo-box rc-photo-empty">1 寸证件照</div>;
+    return (
+      <div
+        className="rc-photo-box rc-photo-empty rc-clickable"
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectModule?.("basics", null);
+        }}
+      >
+        个人照片
+      </div>
+    );
   };
 
   const renderEduItem = (modId: string, item: ResumeEntryItem) => (
@@ -140,12 +110,28 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         </div>
         {item.date_range && <span className="rc-date">{item.date_range}</span>}
       </div>
-      {item.detail.trim() && <div className="rc-edu-detail">{renderInlineNodes(item.detail)}</div>}
+      {item.detail.trim() && (
+        <div
+          className={`rc-edu-detail${
+            item.text_align && item.text_align !== "left" ? ` rc-align-${item.text_align}` : ""
+          }`}
+        >
+          {renderInlineNodes(item.detail)}
+        </div>
+      )}
     </div>
   );
 
   const renderEntryItem = (modId: string, item: ResumeEntryItem) => {
     const safeUrl = sanitizeUrl(item.link_url || item.link_display);
+    const alignCls =
+      item.text_align && item.text_align !== "left" ? ` rc-align-${item.text_align}` : "";
+    const listMod =
+      item.bullets_style === "decimal"
+        ? " rc-bullets-decimal"
+        : item.bullets_style === "none"
+        ? " rc-bullets-none"
+        : "";
     return (
       <div
         key={item.id}
@@ -177,10 +163,10 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           {item.date_range && <span className="rc-date">{item.date_range}</span>}
         </div>
         {item.summary.trim() && (
-          <div className="rc-entry-summary">{renderInlineNodes(item.summary)}</div>
+          <div className={`rc-entry-summary${alignCls}`}>{renderInlineNodes(item.summary)}</div>
         )}
         {item.bullets.some((b) => b.text.trim()) && (
-          <ul className="rc-bullets">
+          <ul className={`rc-bullets${listMod}${alignCls}`}>
             {item.bullets
               .filter((b) => b.text.trim())
               .map((b) => (
@@ -193,19 +179,49 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   };
 
   const renderModule = (mod: ResumeModule) => {
-    const allowBreak = mod.type === "experience" || mod.type === "projects";
+    const allowBreak =
+      mod.type === "experience" ||
+      mod.type === "work" ||
+      mod.type === "projects" ||
+      mod.type === "campus";
     const isActive = selectedModuleId === mod.id;
+    const visibleItems = mod.items.filter((it) => !it.hidden);
+    const modAlignCls =
+      mod.text_align && mod.text_align !== "left" ? ` rc-align-${mod.text_align}` : "";
     let body: React.ReactNode = null;
 
-    if (mod.type === "summary") {
-      if (mod.content.trim()) body = <p className="rc-summary">{renderInlineNodes(mod.content)}</p>;
+    if (mod.type === "summary" || mod.type === "hobbies") {
+      if (mod.content.trim()) {
+        body = <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>;
+      }
+    } else if (mod.type === "job_intent" || mod.type === "exam_info") {
+      const kvItems = visibleItems.filter((it) => it.title.trim() || it.detail.trim());
+      if (kvItems.length > 0 || mod.content.trim()) {
+        body = (
+          <>
+            {kvItems.length > 0 && (
+              <div className="rc-kv-grid">
+                {kvItems.map((it) => (
+                  <div key={it.id} className="rc-kv-item">
+                    <span className="rc-kv-label">{it.title}：</span>
+                    <span className="rc-kv-value">{renderInlineNodes(it.detail)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {mod.content.trim() && (
+              <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>
+            )}
+          </>
+        );
+      }
     } else if (mod.type === "education") {
-      if (mod.items.length > 0) body = mod.items.map((it) => renderEduItem(mod.id, it));
+      if (visibleItems.length > 0) body = visibleItems.map((it) => renderEduItem(mod.id, it));
     } else if (mod.type === "skills") {
-      if (mod.items.length > 0) {
+      if (visibleItems.length > 0) {
         body = (
           <ul className="rc-skill-list">
-            {mod.items.map((it) => (
+            {visibleItems.map((it) => (
               <li key={it.id}>
                 {it.category.trim() && <strong>{it.category}：</strong>}
                 {renderInlineNodes(it.skills_text)}
@@ -214,13 +230,18 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           </ul>
         );
       }
-    } else if (mod.type === "experience" || mod.type === "projects") {
-      if (mod.items.length > 0) body = mod.items.map((it) => renderEntryItem(mod.id, it));
+    } else if (
+      mod.type === "experience" ||
+      mod.type === "work" ||
+      mod.type === "projects" ||
+      mod.type === "campus"
+    ) {
+      if (visibleItems.length > 0) body = visibleItems.map((it) => renderEntryItem(mod.id, it));
     } else if (mod.type === "awards" || mod.type === "certifications") {
-      if (mod.items.length > 0) {
+      if (visibleItems.length > 0) {
         body = (
           <ul className="rc-compact-list">
-            {mod.items.map((it) => (
+            {visibleItems.map((it) => (
               <li key={it.id}>
                 <span>
                   {it.title.trim() && <strong>{it.title}</strong>}
@@ -233,12 +254,16 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         );
       }
     } else {
-      body = (
-        <>
-          {mod.content.trim() && <p className="rc-summary">{renderInlineNodes(mod.content)}</p>}
-          {mod.items.map((it) => renderEntryItem(mod.id, it))}
-        </>
-      );
+      if (mod.content.trim() || visibleItems.length > 0) {
+        body = (
+          <>
+            {mod.content.trim() && (
+              <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>
+            )}
+            {visibleItems.map((it) => renderEntryItem(mod.id, it))}
+          </>
+        );
+      }
     }
 
     if (!body) return null;
@@ -267,13 +292,25 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     b.status_line,
   ].filter(Boolean);
 
+  const photoBoxNode = renderPhotoBox();
+  const fontFamily = activeStyle.font_family || "sans";
+  const headerStyle = activeStyle.header_style || "template";
+  const photoShape = activeStyle.photo_shape || "rect";
+
   return (
-    <div className="repocv-doc" data-template={meta.id} style={styleVars}>
+    <div
+      className="repocv-doc"
+      data-template={meta.id}
+      data-font={fontFamily}
+      data-header-style={headerStyle}
+      data-photo-shape={photoShape}
+      style={styleVars}
+    >
       <div className="rc-page rc-paper-shadow" ref={pageRef}>
         {meta.layout === "sidebar" ? (
           <>
             <aside className="rc-sidebar">
-              {renderPhotoBox() && <div className="rc-side-photo-wrap">{renderPhotoBox()}</div>}
+              {photoBoxNode && <div className="rc-side-photo-wrap">{photoBoxNode}</div>}
               <div>
                 <h1 className="rc-name">{b.name}</h1>
                 {b.target_role && <span className="rc-role-badge">{b.target_role}</span>}
@@ -315,7 +352,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         ) : (
           <>
             <header
-              className="rc-header rc-clickable"
+              className={`rc-header rc-clickable${photoBoxNode ? " rc-has-photo" : ""}`}
               onClick={() => onSelectModule?.("basics", null)}
             >
               <div className="rc-header-main">
@@ -357,7 +394,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
                   )}
                 </div>
               </div>
-              {renderPhotoBox()}
+              {photoBoxNode}
             </header>
             <main className="rc-main">{orderedModules.map((m) => renderModule(m))}</main>
           </>

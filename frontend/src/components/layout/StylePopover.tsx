@@ -15,6 +15,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   const updateStyle = useResumeStore((s) => s.updateStyle);
   const updateDocument = useResumeStore((s) => s.updateDocument);
   const switchTemplate = useResumeStore((s) => s.switchTemplate);
+  const toggleHeaderLanguage = useResumeStore((s) => s.toggleHeaderLanguage);
   const templates = useWorkbenchStore((s) => s.templates);
   const loadVault = useVaultStore((s) => s.loadVault);
 
@@ -47,7 +48,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   };
 
   return (
-    <div className="w-[340px] rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
+    <div className="max-h-[82vh] w-[350px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl rc-scroll">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-slate-900">模板与版面样式</h3>
         <button
@@ -62,7 +63,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
 
       {/* 5 套模板选择 */}
       <div className="mb-4">
-        <div className="mb-1.5 text-xs font-medium text-slate-500">中文 A4 模板（一键切换不丢内容）</div>
+        <div className="mb-1.5 text-xs font-medium text-slate-500">选择模板（切换不丢失内容）</div>
         <div className="grid grid-cols-1 gap-1.5">
           {tplList.map((tpl) => {
             const active = tpl.id === doc.style.template_id;
@@ -107,7 +108,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
       {/* 主色 */}
       <div className="mb-3.5">
         <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-500">主强调色</span>
+          <span className="font-medium text-slate-500">主题色</span>
           <span className="font-mono text-[11px] text-slate-600">{doc.style.accent_color}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -139,8 +140,85 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
 
       {/* 排版参数滑块 */}
       <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        {/* 字体风格 */}
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-slate-600">字体风格</span>
+          <div className="flex gap-1">
+            {(
+              [
+                ["sans", "现代黑体"],
+                ["serif", "学术宋体"],
+                ["mono_accent", "极客混排"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => updateStyle({ font_family: k })}
+                className={`rounded px-2 py-0.5 text-[10.5px] ${
+                  (doc.style.font_family || "sans") === k
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 标题样式 */}
+        <div className="space-y-1 text-[11px]">
+          <span className="text-slate-600">标题样式</span>
+          <div className="grid grid-cols-5 gap-1">
+            {(
+              [
+                ["template", "默认"],
+                ["bar", "通栏"],
+                ["left_bar", "竖条"],
+                ["underline", "下划线"],
+                ["pill", "胶囊"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => updateStyle({ header_style: k })}
+                className={`rounded py-1 text-[10.5px] ${
+                  (doc.style.header_style || "template") === k
+                    ? "bg-[#0f6eb4] text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 模块标题语言 */}
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-slate-600">标题语言</span>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={() => toggleHeaderLanguage("zh")}
+              className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] text-slate-700 hover:bg-slate-50"
+            >
+              中文标题
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleHeaderLanguage("en")}
+              className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] text-slate-700 hover:bg-slate-50"
+            >
+              English
+            </button>
+          </div>
+        </div>
+
         <SliderRow
-          label="正文字号（底线 8.2pt）"
+          label="正文字号"
           value={doc.style.font_size_pt}
           min={8.2}
           max={11.0}
@@ -193,41 +271,73 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           unit="px"
           onChange={(v) => updateStyle({ section_gap_px: v }, false)}
         />
+        <SliderRow
+          label="条目间距"
+          value={doc.style.entry_gap_px}
+          min={3}
+          max={16}
+          step={0.5}
+          unit="px"
+          onChange={(v) => updateStyle({ entry_gap_px: v }, false)}
+        />
       </div>
 
-      {/* 1 寸证件照槽位 */}
-      {activeMeta.supports_photo && (
-        <div className="mt-3.5 border-t border-slate-100 pt-3">
-          <div className="flex items-center justify-between">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={doc.style.show_photo}
-                onChange={(e) => updateStyle({ show_photo: e.target.checked })}
-                className="rounded border-slate-300 text-[#0f6eb4] focus:ring-[#0f6eb4]"
-              />
-              显示 1 寸证件照槽位
-            </label>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={uploading}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <ImagePlus className="h-3.5 w-3.5" />
-              {uploading ? "裁剪中..." : "上传裁剪"}
-            </button>
+      {/* 个人证件照 */}
+      <div className="mt-3.5 space-y-2 border-t border-slate-100 pt-3">
+        <div className="flex items-center justify-between">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
             <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={handlePhotoUpload}
+              type="checkbox"
+              checked={doc.style.show_photo}
+              onChange={(e) => updateStyle({ show_photo: e.target.checked })}
+              className="rounded border-slate-300 text-[#0f6eb4] focus:ring-[#0f6eb4]"
             />
-          </div>
-          {uploadError && <p className="mt-1 text-[11px] text-rose-600">{uploadError}</p>}
+            显示证件照
+          </label>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+            {uploading ? "处理中..." : "上传证件照"}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={handlePhotoUpload}
+          />
         </div>
-      )}
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-slate-600">照片形状</span>
+          <div className="flex gap-1">
+            {(
+              [
+                ["rect", "直角"],
+                ["rounded", "圆角"],
+                ["circle", "圆形"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => updateStyle({ photo_shape: k })}
+                className={`rounded px-2 py-0.5 text-[10.5px] ${
+                  (doc.style.photo_shape || "rect") === k
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+        {uploadError && <p className="mt-1 text-[11px] text-rose-600">{uploadError}</p>}
+      </div>
 
       <div className="mt-3 flex justify-end">
         <button

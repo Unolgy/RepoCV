@@ -74,9 +74,19 @@ _AI_BUZZWORDS: tuple[tuple[str, str], ...] = (
 _UNCONFIRMED_RE = re.compile(r"【待确认】|\[待确认\]")
 
 
+def _strip_rich_markup(text: str) -> str:
+    """剥离安全富文本标签与图片/链接地址，避免误报源码路径或虚增可见字数。"""
+    cleaned = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = re.sub(r"</?(?:u|sup|sub|span)(?:\s+[^>]*)?>", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
+    cleaned = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", cleaned)
+    return cleaned
+
+
 def _visible_length(text: str) -> int:
-    """剔除加粗标记后估算可见字符宽度（中文计 1，ASCII 计 0.55）。"""
-    clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    """剔除富文本标记后估算可见字符宽度（中文计 1，ASCII 计 0.55）。"""
+    clean = _strip_rich_markup(text)
     total = 0.0
     for ch in clean:
         total += 1.0 if ord(ch) > 127 else 0.55
@@ -95,6 +105,7 @@ def lint_text(
     issues: list[LintIssue] = []
     if not text:
         return issues
+    text = _strip_rich_markup(text)
 
     # 1. 未确认占位符
     for match in _UNCONFIRMED_RE.finditer(text):

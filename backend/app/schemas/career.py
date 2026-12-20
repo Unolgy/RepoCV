@@ -1,4 +1,4 @@
-"""Phase 3 求职衍生工具箱（JD 匹配/ATS、定向派生、HR 开场白、面试题库）与副驾驶契约。"""
+"""求职工具箱（JD 匹配/ATS、定向派生、HR 开场白、面试题库）与简历助手契约。"""
 
 from __future__ import annotations
 
@@ -161,14 +161,14 @@ class L2TrimDiffResponse(BaseModel):
 
 
 class CopilotMessage(BaseModel):
-    """副驾驶对话历史消息。"""
+    """简历助手对话历史消息。"""
 
     role: Literal["user", "assistant"]
     content: str
 
 
 class CopilotChatRequest(BaseModel):
-    """右栏副驾驶流式对话请求。"""
+    """右栏简历助手流式对话请求。"""
 
     resume_id: str
     message: str = Field(min_length=1)

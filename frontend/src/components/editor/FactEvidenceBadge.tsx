@@ -49,10 +49,10 @@ export const FactEvidenceBadge: React.FC<FactEvidenceBadgeProps> = ({
             ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
             : "bg-sky-50 text-[#0f6eb4] ring-1 ring-sky-200"
         }`}
-        title="查看或绑定证据来源"
+        title="查看或关联信息来源"
       >
         <Link2 className="h-3 w-3" />
-        {bound.length > 0 ? `${bound.length} 条依据` : "关联依据"}
+        {bound.length > 0 ? `${bound.length} 个来源` : "关联来源"}
       </button>
 
       {open && (
@@ -62,7 +62,7 @@ export const FactEvidenceBadge: React.FC<FactEvidenceBadgeProps> = ({
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-800">
-              绑定事实依据（{bound.length}）
+              已关联来源（{bound.length}）
             </span>
             <button
               type="button"
@@ -75,7 +75,7 @@ export const FactEvidenceBadge: React.FC<FactEvidenceBadgeProps> = ({
 
           {bound.length === 0 ? (
             <p className="mb-2 text-[11px] text-slate-500">
-              暂未绑定事实卡片。可从下方列表勾选来源，避免无依据指标进入简历。
+              暂未关联来源，可从下方列表勾选对应的项目或文件记录。
             </p>
           ) : (
             <div className="mb-2 max-h-40 space-y-1.5 overflow-y-auto rc-scroll">
@@ -111,7 +111,7 @@ export const FactEvidenceBadge: React.FC<FactEvidenceBadgeProps> = ({
           )}
 
           <div className="border-t border-slate-100 pt-2">
-            <div className="mb-1 text-[10px] font-medium text-slate-500">快速勾选 / 解绑</div>
+            <div className="mb-1 text-[10px] font-medium text-slate-500">选择关联来源</div>
             <div className="max-h-28 space-y-1 overflow-y-auto rc-scroll">
               {allFacts.slice(0, 18).map((f) => {
                 const checked = factRefs.includes(f.id);

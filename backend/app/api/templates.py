@@ -29,6 +29,17 @@ def _safe_filename(name: str, ext: str) -> str:
     return f"{cleaned[:60]}.{ext}"
 
 
+def _make_asset_resolver(db: Session):
+    def _resolve(asset_id: str) -> str | None:
+        asset = db.get(IngestedAsset, asset_id)
+        if not asset:
+            return None
+        path = Path(asset.stored_path)
+        return file_to_data_uri(path)
+
+    return _resolve
+
+
 def _resolve_photo_data_uri(db: Session, photo_asset_id: str | None) -> str | None:
     if not photo_asset_id:
         return None
@@ -67,6 +78,7 @@ def preview_resume_html(
         title=row.title,
         highlight_unconfirmed=highlight_unconfirmed,
         photo_data_uri=photo_uri,
+        asset_resolver=_make_asset_resolver(db),
     )
     return HTMLResponse(content=html_text)
 
@@ -107,6 +119,7 @@ def export_pdf_with_report(
         editable=False,
         highlight_unconfirmed=False,
         photo_data_uri=photo_uri,
+        asset_resolver=_make_asset_resolver(db),
     )
 
     export_id = f"{row.id}_{uuid.uuid4().hex[:8]}"
@@ -196,6 +209,7 @@ def export_editable_html(
         editable=True,
         highlight_unconfirmed=True,
         photo_data_uri=photo_uri,
+        asset_resolver=_make_asset_resolver(db),
     )
     disp_name = _safe_filename(f"{row.title}-可编辑版", "html")
     return HTMLResponse(

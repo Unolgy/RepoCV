@@ -16,15 +16,26 @@ TemplateId = Literal[
 ]
 
 ModuleType = Literal[
+    "job_intent",
     "summary",
     "education",
     "skills",
     "experience",
+    "work",
     "projects",
+    "campus",
     "awards",
     "certifications",
+    "hobbies",
+    "exam_info",
     "custom",
 ]
+
+TextAlign = Literal["left", "center", "right", "justify"]
+BulletsStyle = Literal["disc", "decimal", "none"]
+FontFamilyStyle = Literal["sans", "serif", "mono_accent"]
+HeaderStyle = Literal["template", "bar", "left_bar", "underline", "pill"]
+PhotoShape = Literal["rect", "rounded", "circle"]
 
 
 class ResumeLink(BaseModel):
@@ -82,6 +93,10 @@ class ResumeEntryItem(BaseModel):
     link_url: str = ""
     summary: str = ""
     bullets: list[BulletItem] = Field(default_factory=list)
+    # 显隐与排版控制
+    hidden: bool = False
+    bullets_style: BulletsStyle = "disc"
+    text_align: TextAlign = "left"
     # 证据绑定
     fact_refs: list[str] = Field(default_factory=list)
 
@@ -95,6 +110,7 @@ class ResumeModule(BaseModel):
     visible: bool = True
     order: int = 0
     content: str = ""
+    text_align: TextAlign = "left"
     fact_refs: list[str] = Field(default_factory=list)
     items: list[ResumeEntryItem] = Field(default_factory=list)
 
@@ -112,6 +128,9 @@ class StyleConfig(BaseModel):
     section_gap_px: float = Field(default=9.0, ge=4.0, le=24.0)
     entry_gap_px: float = Field(default=7.0, ge=3.0, le=20.0)
     show_photo: bool = False
+    font_family: FontFamilyStyle = "sans"
+    header_style: HeaderStyle = "template"
+    photo_shape: PhotoShape = "rect"
 
 
 class ResumeDocument(BaseModel):

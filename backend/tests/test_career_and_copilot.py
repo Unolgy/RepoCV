@@ -1,4 +1,4 @@
-"""Phase 3 测试：JD 匹配/ATS 四维评分、定向 1/2 页派生、HR 开场白、面试题库、行内改写、L2 Diff 与副驾驶 SSE。"""
+"""求职闭环与简历助手测试：JD 匹配/ATS 四维评分、定向 1/2 页派生、HR 开场白、面试题库、行内改写、L2 Diff 与流式 SSE。"""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def test_copilot_rewrite_l2_diff_and_sse_stream(client: TestClient) -> None:
     assert l2.status_code == 200
     assert isinstance(l2.json()["diffs"], list)
 
-    # 副驾驶 POST SSE 流式对话
+    # 简历助手 POST SSE 流式对话
     with client.stream(
         "POST",
         "/api/v1/copilot/chat/stream",

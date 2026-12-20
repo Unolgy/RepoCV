@@ -18,9 +18,9 @@ import type { GitProvider, GitRepo, ScanJobEvent } from "../../types/ingestion";
 import type { ResumeEntryItem } from "../../types/resume";
 
 const TIER_STYLES: Record<GitRepo["tier"], { label: string; cls: string }> = {
-  S: { label: "S 级核心", cls: "bg-sky-50 text-[#0f6eb4] ring-1 ring-sky-200" },
-  A: { label: "A 级辅助", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
-  skip: { label: "建议略过", cls: "bg-slate-100 text-slate-500 ring-1 ring-slate-200" },
+  S: { label: "推荐项目", cls: "bg-sky-50 text-[#0f6eb4] ring-1 ring-sky-200" },
+  A: { label: "备选项目", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
+  skip: { label: "建议忽略", cls: "bg-slate-100 text-slate-500 ring-1 ring-slate-200" },
 };
 
 export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -76,7 +76,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
       setRepos(list);
       setSelectedIds(list.filter((r) => r.selected_for_deep_read).map((r) => r.id));
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "盘点仓库失败");
+      setErrMsg(err instanceof Error ? err.message : "扫描仓库失败");
     } finally {
       setLoading(false);
     }
@@ -94,13 +94,13 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
 
   const handleStartDeepRead = async () => {
     if (selectedIds.length === 0) {
-      setErrMsg("请至少勾选 1 个仓库再启动精读");
+      setErrMsg("请至少选择 1 个仓库");
       return;
     }
     setErrMsg("");
     setEvents([]);
     setDoneSummary(null);
-    setProgressText("正在初始化精读任务...");
+    setProgressText("正在准备解析仓库...");
     setStep(2);
 
     try {
@@ -130,17 +130,17 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         },
         async (donePayload) => {
           setDoneSummary(donePayload);
-          setProgressText("全部仓库深读取证已完成");
+          setProgressText("仓库解析已完成");
           const [freshRepos] = await Promise.all([api.listGitRepos(), loadVault()]);
           setRepos(freshRepos);
           setStep(3);
         },
         (errPayload) => {
-          setErrMsg(String(errPayload.message || "深读任务异常中断"));
+          setErrMsg(String(errPayload.message || "解析中断"));
         }
       );
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "启动深读任务失败");
+      setErrMsg(err instanceof Error ? err.message : "启动解析失败");
       setStep(1);
     }
   };
@@ -193,14 +193,14 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <FolderGit2 className="h-4.5 w-4.5 text-[#0f6eb4]" />
-            <h2 className="text-sm font-semibold text-slate-900">Git 仓库深度读码取证</h2>
+            <h2 className="text-sm font-semibold text-slate-900">从 Git 仓库导入项目</h2>
           </div>
           <div className="flex items-center gap-2 text-[11px]">
             {(
               [
-                [1, "1. 盘点分档"],
-                [2, "2. 实时读码"],
-                [3, "3. 证据入库"],
+                [1, "1. 筛选仓库"],
+                [2, "2. 解析代码"],
+                [3, "3. 导入项目"],
               ] as const
             ).map(([num, label]) => (
               <button
@@ -303,7 +303,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-2 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                   >
                     {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-                    盘点并分档
+                    扫描仓库
                   </button>
                 </div>
               </form>
@@ -312,18 +312,18 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 <div className="flex items-center gap-2 text-slate-600">
                   <span>已发现 {repos.length} 个仓库</span>
                   <span>·</span>
-                  <span>已勾选 {selectedIds.length} 个待深读</span>
+                  <span>已选择 {selectedIds.length} 个仓库</span>
                   <button
                     type="button"
                     onClick={handleSelectAllS}
                     className="ml-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] text-[#0f6eb4] hover:bg-sky-50"
                   >
-                    全选 S 级
+                    全选推荐
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="text-[11px] text-slate-500">
-                    单仓预算
+                    单仓读取上限
                     <select
                       value={maxTokens}
                       onChange={(e) => setMaxTokens(Number(e.target.value))}
@@ -341,7 +341,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    开始按需深读
+                    开始解析所选仓库
                   </button>
                 </div>
               </div>
@@ -352,9 +352,9 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     <tr>
                       <th className="w-9 px-3 py-2">选</th>
                       <th className="px-3 py-2">仓库名称</th>
-                      <th className="px-3 py-2">分档</th>
+                      <th className="px-3 py-2">推荐度</th>
                       <th className="px-3 py-2">语言 / 体量</th>
-                      <th className="px-3 py-2">分档依据与状态</th>
+                      <th className="px-3 py-2">说明与状态</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -399,7 +399,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                             {repo.deep_read_status === "done" && (
                               <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-emerald-600">
                                 <CheckCircle2 className="h-3 w-3" />
-                                已深读（消耗 {repo.token_budget_used} tokens）
+                                已解析
                               </div>
                             )}
                           </td>
@@ -409,7 +409,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     {repos.length === 0 && (
                       <tr>
                         <td colSpan={5} className="px-3 py-10 text-center text-xs text-slate-400">
-                          填写本地代码目录或 GitHub/Gitee 账号后点击「盘点并分档」
+                          填写本地代码目录或 GitHub/Gitee 账号后点击「扫描仓库」
                         </td>
                       </tr>
                     )}
@@ -427,7 +427,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 ) : (
                   <Loader2 className="h-4.5 w-4.5 shrink-0 animate-spin" />
                 )}
-                <span className="font-medium">{progressText || "等待流式日志..."}</span>
+                <span className="font-medium">{progressText || "等待开始..."}</span>
               </div>
 
               <div className="max-h-[380px] space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-950 p-3.5 font-mono text-[11px] text-slate-200 rc-scroll">
@@ -438,14 +438,14 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                       {String(
                         ev.message ||
                           (ev.file ? `${ev.repo_name} → ${ev.file} (${ev.chars_read} 字符)` : "") ||
-                          (ev.title ? `生成事实：${ev.title}` : "") ||
-                          (ev.filtered_count ? `净化 ${ev.filtered_count} 处源码痕迹或汇报套话` : "") ||
+                          (ev.title ? `提取记录：${ev.title}` : "") ||
+                          (ev.filtered_count ? `已优化 ${ev.filtered_count} 处项目表述` : "") ||
                           (ev.repo_name ? `${ev.repo_name} (${ev.status})` : "")
                       )}
                     </span>
                   </div>
                 ))}
-                {events.length === 0 && <div className="text-slate-500">正在建立 SSE 连接...</div>}
+                {events.length === 0 && <div className="text-slate-500">正在连接...</div>}
               </div>
             </div>
           )}
@@ -456,9 +456,8 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
                   <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                   <span>
-                    深读完成：成功处理 {String(doneSummary.repos_succeeded ?? 0)} 个仓库，写入{" "}
-                    {String(doneSummary.facts_created ?? 0)} 条溯源事实，拦截净化{" "}
-                    {String(doneSummary.slop_filtered_total ?? 0)} 处源码痕迹或套话。
+                    解析完成：已分析 {String(doneSummary.repos_succeeded ?? 0)} 个仓库，提取{" "}
+                    {String(doneSummary.facts_created ?? 0)} 条项目记录。
                   </span>
                 </div>
               )}
@@ -474,8 +473,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                           {String(ev.project_name || repo.full_name)}
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-500">
-                          来源：{repo.provider}:{repo.full_name}@{repo.last_commit_sha || repo.default_branch} ·{" "}
-                          消耗 {repo.token_budget_used} tokens
+                          来源：{repo.provider}:{repo.full_name}@{repo.last_commit_sha || repo.default_branch}
                         </div>
                       </div>
                       <button
@@ -500,7 +498,7 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
 
               {deepReadDoneRepos.length === 0 && (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  暂无已深读的仓库结果，请先返回步骤 1 选择仓库执行精读。
+                  暂无解析结果，请先返回第 1 步选择仓库并开始解析。
                 </div>
               )}
             </div>

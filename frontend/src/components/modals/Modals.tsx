@@ -51,6 +51,13 @@ const ModalShell: React.FC<{
   </div>
 );
 
+const CONFLICT_FIELD_LABELS: Record<string, string> = {
+  gpa: "GPA",
+  date_range: "起止时间",
+  title: "名称",
+  value: "数值",
+};
+
 export const ConflictDiffModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const conflicts = useVaultStore((s) => s.conflicts);
   const resolveConflict = useVaultStore((s) => s.resolveConflict);
@@ -67,16 +74,16 @@ export const ConflictDiffModal: React.FC<{ onClose: () => void }> = ({ onClose }
   };
 
   return (
-    <ModalShell title="跨源信息冲突 Diff 合并确认" widthClass="max-w-2xl" onClose={onClose}>
+    <ModalShell title="信息冲突核对" widthClass="max-w-2xl" onClose={onClose}>
       {conflicts.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-emerald-700">
           <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-          <p>当前档案库没有未处理的跨源冲突。</p>
+          <p>当前没有需要核对的信息冲突。</p>
         </div>
       ) : (
         <div className="space-y-4">
           <p className="text-xs text-slate-600">
-            同一字段在不同来源中的取值不一致。请选择要采信的版本，未选中记录会保留为「已忽略」以便审计回溯，不会静默覆盖。
+            同一项信息在不同文件中的内容不一致，请勾选你要保留的版本。
           </p>
           {conflicts.map((conflict) => {
             const pick =
@@ -87,9 +94,8 @@ export const ConflictDiffModal: React.FC<{ onClose: () => void }> = ({ onClose }
               <div key={conflict.id} className="rounded-xl border border-slate-200 p-3.5">
                 <div className="mb-2.5 flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-900">
-                    冲突键：<code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px]">{conflict.canonical_key}</code>
+                    项目：{CONFLICT_FIELD_LABELS[conflict.field_name] || conflict.field_name}
                   </span>
-                  <span className="text-slate-500">字段：{conflict.field_name}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {conflict.candidates.map((cand) => {
@@ -119,7 +125,7 @@ export const ConflictDiffModal: React.FC<{ onClose: () => void }> = ({ onClose }
                               <span className="rounded bg-white px-1 ring-1 ring-slate-200">
                                 {SOURCE_TYPE_LABELS[cand.source_type]}
                               </span>
-                              <span>置信度 {Math.round(cand.confidence * 100)}%</span>
+                              <span>匹配度 {Math.round(cand.confidence * 100)}%</span>
                             </div>
                             <div className="mt-1 truncate text-[10px] text-slate-500">
                               {cand.source_ref}
@@ -142,7 +148,7 @@ export const ConflictDiffModal: React.FC<{ onClose: () => void }> = ({ onClose }
                     onClick={() => void handleResolve(conflict.id, pick)}
                     className="rounded-lg bg-[#0f6eb4] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                   >
-                    {busyId === conflict.id ? "合并中..." : "采信所选版本"}
+                    {busyId === conflict.id ? "合并中..." : "保留所选版本"}
                   </button>
                 </div>
               </div>
@@ -194,14 +200,14 @@ export const PdfExportModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   }, []);
 
   return (
-    <ModalShell title="导出矢量 A4 PDF（含自动验页）" widthClass="max-w-lg" onClose={onClose}>
+    <ModalShell title="导出 PDF" widthClass="max-w-lg" onClose={onClose}>
       {phase === "exporting" && (
         <div className="flex flex-col items-center gap-3 py-8 text-center">
           <Loader2 className="h-7 w-7 animate-spin text-[#0f6eb4]" />
           <div className="text-sm font-medium text-slate-800">
-            正在通过无头浏览器打印矢量 PDF 并执行 PyMuPDF 验页...
+            正在生成标准 A4 PDF 并检查版面...
           </div>
-          <p className="text-xs text-slate-500">保证文字 100% 可复制、超链接可点击与精确 210×297mm 尺寸</p>
+          <p className="text-xs text-slate-500">文字可直接复制、链接可点击，按标准 A4 尺寸排版</p>
         </div>
       )}
 
@@ -211,10 +217,10 @@ export const PdfExportModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
             <div>
               <div className="text-xs font-semibold">
-                防幻觉门禁：检测到 {blockedCount} 处【待确认】占位指标
+                检测到 {blockedCount} 处【待确认】内容
               </div>
               <p className="mt-1 text-xs leading-relaxed text-amber-800">
-                为防止未核实数据误投递，默认已拦截导出。建议返回编辑器核实真实数字后再导出。
+                建议返回补充真实信息后再导出，避免误发占位文字。
               </p>
             </div>
           </div>
@@ -231,14 +237,14 @@ export const PdfExportModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               onClick={onClose}
               className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              返回核实修改
+              返回修改
             </button>
             <button
               type="button"
               onClick={() => void runExport(true)}
               className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
             >
-              已知晓，强制导出预览
+              忽略并继续导出
             </button>
           </div>
         </div>
@@ -274,9 +280,8 @@ export const PdfExportModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
             )}
             <div className="text-xs">
               <div className="font-semibold">
-                {result.verify.ok ? "验页通过，标准矢量 A4 PDF 已就绪" : "PDF 已生成，请留意以下版面提示"}
+                {result.verify.ok ? "PDF 已生成，版面检查通过" : "PDF 已生成，请留意以下提示"}
               </div>
-              <div className="mt-0.5 text-[11px] opacity-85">渲染引擎：{result.verify.engine}</div>
             </div>
           </div>
 
@@ -361,12 +366,12 @@ export const SnapshotsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   };
 
   return (
-    <ModalShell title="持久化历史快照" widthClass="max-w-md" onClose={onClose}>
+    <ModalShell title="历史版本" widthClass="max-w-md" onClose={onClose}>
       <form onSubmit={handleCreate} className="mb-4 flex gap-2">
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="快照备注（如：投递字节前版本）"
+          placeholder="备注（如：投递前备份）"
           className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4]"
         />
         <button
@@ -374,14 +379,14 @@ export const SnapshotsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           disabled={saving}
           className="rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
         >
-          创建快照
+          保存当前版本
         </button>
       </form>
 
       {snapshots.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 py-8 text-xs text-slate-400">
           <History className="h-6 w-6" />
-          暂无历史快照
+          暂无历史记录
         </div>
       ) : (
         <div className="space-y-2">
@@ -436,7 +441,7 @@ export const ForkModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
 
   return (
-    <ModalShell title="派生岗位定制简历版本" widthClass="max-w-md" onClose={onClose}>
+    <ModalShell title="复制为新版本" widthClass="max-w-md" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-600">新版本名称</span>
@@ -528,7 +533,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     });
     setData(res);
     setTextKey(res.llm_text.api_key_masked);
-    flash("文本模型配置已加密保存");
+    flash("文本模型设置已保存");
   };
 
   const saveVision = async () => {
@@ -540,7 +545,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     });
     setData(res);
     setVisKey(res.llm_vision.api_key_masked);
-    flash("视觉模型配置已加密保存");
+    flash("图片识别模型设置已保存");
   };
 
   const saveGithub = async () => {
@@ -551,7 +556,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     });
     setData(res);
     setGhToken(res.git_github.token_masked);
-    flash("GitHub 凭据已加密保存");
+    flash("GitHub 账号已保存");
   };
 
   const runConnTest = async (section: "llm_text" | "llm_vision" | "git_github" | "git_gitee") => {
@@ -560,11 +565,11 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   };
 
   return (
-    <ModalShell title="模型与 Git 凭据设置（本地加密存储）" widthClass="max-w-xl" onClose={onClose}>
+    <ModalShell title="模型与账号设置" widthClass="max-w-xl" onClose={onClose}>
       <div className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
           <KeyRound className="h-4 w-4 shrink-0 text-[#0f6eb4]" />
-          <span>所有 API Key 与 Token 均使用 Fernet 对称加密存放在本地 SQLite，界面仅回显脱敏尾号。</span>
+          <span>所有密钥仅加密保存在本地设备，界面只显示末尾几位用于核对。</span>
         </div>
 
         {savedTip && (
@@ -578,7 +583,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         ) : (
           <>
             <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-              <div className="text-xs font-semibold text-slate-800">文本大模型（OpenAI-Compatible）</div>
+              <div className="text-xs font-semibold text-slate-800">文本模型（兼容 OpenAI 接口）</div>
               <input
                 value={textBase}
                 onChange={(e) => setTextBase(e.target.value)}
@@ -618,7 +623,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             </div>
 
             <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-              <div className="text-xs font-semibold text-slate-800">视觉多模态模型（VLM）</div>
+              <div className="text-xs font-semibold text-slate-800">图片识别模型（可选）</div>
               <input
                 value={visBase}
                 onChange={(e) => setVisBase(e.target.value)}
@@ -652,13 +657,13 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                   onClick={() => void saveVision()}
                   className="rounded-md bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
                 >
-                  保存视觉模型
+                  保存模型
                 </button>
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-              <div className="text-xs font-semibold text-slate-800">GitHub 凭据</div>
+              <div className="text-xs font-semibold text-slate-800">GitHub 账号</div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   value={ghUser}
@@ -696,7 +701,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                     onClick={() => void saveGithub()}
                     className="rounded-md bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
                   >
-                    保存 GitHub 凭据
+                    保存 GitHub 账号
                   </button>
                 </div>
               </div>

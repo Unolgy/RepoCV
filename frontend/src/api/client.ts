@@ -224,6 +224,24 @@ export const api = {
     }
     return (await res.json()) as PhotoUploadResponse;
   },
+  uploadInlineImage: async (
+    file: File
+  ): Promise<{ asset_id: string; url: string; width: number; height: number }> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/api/v1/assets/inline-image", { method: "POST", body: form });
+    if (!res.ok) {
+      let msg = `上传图片失败 (${res.status})`;
+      try {
+        const data = (await res.json()) as { detail?: string };
+        if (data.detail) msg = data.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return (await res.json()) as { asset_id: string; url: string; width: number; height: number };
+  },
 
   // 加密系统配置与连通性测试
   getSettings: () => requestJson<MaskedSettingsResponse>("/api/v1/settings"),
@@ -389,7 +407,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // 副驾驶：行内要点改写 / L2 压行 Diff / POST SSE 流式对话
+  // 简历助手：行内要点改写 / L2 压行 Diff / POST SSE 流式对话
   rewriteBullet: (body: {
     text: string;
     mode: BulletRewriteMode;
@@ -423,7 +441,7 @@ export const api = {
       body: JSON.stringify(body),
     });
     if (!res.ok || !res.body) {
-      throw new ApiError(res.status, `副驾驶连接失败 (${res.status})`);
+      throw new ApiError(res.status, `AI 助手连接失败 (${res.status})`);
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder("utf-8");

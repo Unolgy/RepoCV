@@ -76,7 +76,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
 
   const handleTailor = async (pages: 1 | 2) => {
     if (jdText.trim().length < 10) {
-      setErrMsg("请先填写目标岗位 JD 再执行定向派生");
+      setErrMsg("请先粘贴岗位要求（JD）");
       return;
     }
     setBusy(true);
@@ -91,9 +91,9 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
       setMatchReport(res.jd_match);
       await loadInitial();
       await selectVersion(res.resume_id);
-      flashTip(`已派生「${res.title}」并切换画布预览`);
+      flashTip(`已生成「${res.title}」并自动切换`);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "定向派生失败");
+      setErrMsg(err instanceof Error ? err.message : "生成定制版本失败");
     } finally {
       setBusy(false);
     }
@@ -157,15 +157,15 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-3">
           <div className="flex items-center gap-2">
             <BriefcaseBusiness className="h-4.5 w-4.5 text-[#0f6eb4]" />
-            <h2 className="text-sm font-semibold text-slate-900">求职工具箱</h2>
+            <h2 className="text-sm font-semibold text-slate-900">求职工具</h2>
           </div>
 
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs">
             {(
               [
-                ["jd", "JD 匹配与 ATS", Target],
-                ["opener", "HR 开场白", MessageSquareText],
-                ["interview", "面试防坑题库", Sparkles],
+                ["jd", "岗位匹配", Target],
+                ["opener", "打招呼话术", MessageSquareText],
+                ["interview", "面试模拟题", Sparkles],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
@@ -224,14 +224,14 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                   >
                     {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    开始诊断评分
+                    开始分析
                   </button>
                 </div>
                 <textarea
                   rows={5}
                   value={jdText}
                   onChange={(e) => setJdText(e.target.value)}
-                  placeholder="粘贴目标岗位职责与任职要求（JD），自动计算四维 ATS 匹配分、缺失关键词与事实库项目排序建议..."
+                  placeholder="粘贴目标岗位的职责与任职要求，分析匹配度、缺失关键词与优先展示的项目..."
                   className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed outline-none focus:border-[#0f6eb4]"
                 />
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -241,7 +241,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     onClick={() => void handleTailor(1)}
                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    派生 1 页定向版
+                    生成 1 页定制版
                   </button>
                   <button
                     type="button"
@@ -249,7 +249,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     onClick={() => void handleTailor(2)}
                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    派生 2 页完整版
+                    生成 2 页完整版
                   </button>
                 </div>
               </div>
@@ -335,7 +335,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   {matchReport.top_projects.length > 0 && (
                     <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                       <div className="mb-2 text-xs font-semibold text-slate-800">
-                        事实库对口项目排序推荐（Top 3）
+                        建议优先展示的项目
                       </div>
                       <div className="space-y-2">
                         {matchReport.top_projects.map((p, idx) => (
@@ -386,8 +386,8 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     <span className="text-slate-500">口吻：</span>
                     {(
                       [
-                        ["bigtech", "大厂工程风"],
-                        ["startup", "中小厂务实风"],
+                        ["bigtech", "专业克制"],
+                        ["startup", "直接务实"],
                       ] as const
                     ).map(([k, lbl]) => (
                       <button
@@ -434,7 +434,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                 >
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  生成破冰开场白
+                  生成话术
                 </button>
               </div>
 
@@ -443,7 +443,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   <div className="rounded-xl border border-slate-200 bg-white p-4">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-800">
-                        推荐开场白（{openerRes.char_count} 字）
+                        推荐话术（{openerRes.char_count} 字）
                       </span>
                       <button
                         type="button"
@@ -475,7 +475,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
             <div className="space-y-4">
               <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
                 <p className="text-xs text-slate-600">
-                  针对当前简历中的每个核心项目，结合仓库真实技术栈与源码依据生成 3 道面试深挖题。
+                  根据当前简历中的项目经历，为每个核心项目生成 3 道常见面试追问题及回答思路。
                 </p>
                 <button
                   type="button"
@@ -484,7 +484,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
                 >
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  生成防坑题库
+                  生成面试题
                 </button>
               </div>
 
@@ -494,7 +494,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     <h3 className="text-xs font-semibold text-slate-900">{grp.project_title}</h3>
                     {grp.repo_source_ref && (
                       <span className="truncate text-[10.5px] text-slate-400">
-                        依据：{grp.repo_source_ref}
+                        项目来源：{grp.repo_source_ref}
                       </span>
                     )}
                   </div>

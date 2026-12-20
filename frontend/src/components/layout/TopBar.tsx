@@ -146,7 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           {versionMenuOpen && (
             <div className="absolute left-0 top-10 w-[310px] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
               <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-500">
-                一库多版简历（{versions.length}）
+                简历版本（{versions.length}）
               </div>
               <div className="max-h-60 overflow-y-auto rc-scroll">
                 {versions.map((ver) => {
@@ -175,8 +175,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
                           )}
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-400">
-                          <span>{ver.target_pages} 页目标</span>
-                          <span>评分 {ver.anti_slop_score}</span>
+                          <span>{ver.target_pages} 页</span>
+                          <span>内容分 {ver.anti_slop_score}</span>
                           {ver.unconfirmed_count > 0 && (
                             <span className="text-amber-600">{ver.unconfirmed_count} 处待确认</span>
                           )}
@@ -209,7 +209,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#0f6eb4] hover:bg-sky-50"
                 >
                   <CopyPlus className="h-3.5 w-3.5" />
-                  基于当前版本派生定制版
+                  复制为新版本
                 </button>
               </div>
             </div>
@@ -246,17 +246,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={() => setActiveModal("git_ingest")}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          title="绑定并深读 Git 仓库取证"
+          title="连接 Git 仓库提取项目经历"
         >
           <FolderGit2 className="h-3.5 w-3.5 text-[#0f6eb4]" />
-          <span className="hidden lg:inline">仓库取证</span>
+          <span className="hidden lg:inline">导入仓库</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveModal("folder_ingest")}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          title="扫描个人资料文件夹（文档与图片多模态解析）"
+          title="导入本地简历、证书、成绩单与证件照"
         >
           <FolderOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
           <span className="hidden lg:inline">导入资料</span>
@@ -266,10 +266,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={() => setActiveModal("career_toolbox")}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          title="JD 匹配与 ATS 评分、HR 开场白与面试防坑题库"
+          title="岗位匹配分析、打招呼话术与面试模拟题"
         >
           <BriefcaseBusiness className="h-3.5 w-3.5 text-[#0f6eb4]" />
-          <span className="hidden lg:inline">求职工具箱</span>
+          <span className="hidden lg:inline">求职工具</span>
         </button>
 
         <div className="hidden h-4 w-px bg-slate-200 lg:block" />
@@ -299,10 +299,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={() => setActiveModal("snapshots")}
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-          title="历史快照"
+          title="历史记录"
         >
           <History className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">快照</span>
+          <span className="hidden lg:inline">历史</span>
         </button>
 
         <div className="relative" ref={styleRef}>
@@ -356,7 +356,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={() => setActiveModal("settings")}
           className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-          title="模型与凭据设置"
+          title="模型与账号设置"
         >
           <Settings className="h-3.5 w-3.5" />
         </button>
@@ -365,10 +365,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={() => void handleExportEditableHtml()}
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-          title="导出独立可编辑单文件 HTML"
+          title="导出可编辑网页文件 (HTML)"
         >
           <FileCode2 className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">可编辑 HTML</span>
+          <span className="hidden xl:inline">导出 HTML</span>
         </button>
 
         <button
@@ -384,7 +384,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           type="button"
           onClick={toggleRightPanel}
           className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-          title={rightPanelOpen ? "收起诊断面板" : "展开诊断面板"}
+          title={rightPanelOpen ? "收起右侧栏" : "展开右侧栏"}
         >
           {rightPanelOpen ? (
             <PanelRightClose className="h-3.5 w-3.5" />

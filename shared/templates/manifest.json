@@ -1,8 +1,8 @@
 [
   {
     "id": "classic-blue",
-    "name": "商务蓝通栏经典风",
-    "tagline": "左深蓝实心标题块 + 浅蓝通栏条 + 浅灰竖线项目头，校招与社招研发通用首选",
+    "name": "商务蓝经典风",
+    "tagline": "经典商务蓝通栏风格，层次清晰，适合校招与社招通用",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -18,15 +18,18 @@
       "margin_x_mm": 13.5,
       "section_gap_px": 9,
       "entry_gap_px": 7,
-      "show_photo": false
+      "show_photo": false,
+      "font_family": "sans",
+      "header_style": "template",
+      "photo_shape": "rect"
     }
   },
   {
     "id": "minimal-ats",
-    "name": "极简 ATS 单栏大厂风",
-    "tagline": "高对比度纯单栏结构与标准分隔线，大厂网申与机器解析高度兼容",
+    "name": "极简黑白单栏风",
+    "tagline": "纯单栏高对比度排版，清晰易读，大厂网申解析友好",
     "ats_friendly": true,
-    "supports_photo": false,
+    "supports_photo": true,
     "layout": "single",
     "default_accent": "#1f2937",
     "palette": ["#1f2937", "#0f172a", "#1e3a8a", "#0f766e", "#4b5563"],
@@ -40,15 +43,18 @@
       "margin_x_mm": 14.5,
       "section_gap_px": 10,
       "entry_gap_px": 7.5,
-      "show_photo": false
+      "show_photo": false,
+      "font_family": "sans",
+      "header_style": "template",
+      "photo_shape": "rect"
     }
   },
   {
     "id": "academic-latex",
-    "name": "学术工程 LaTeX 衬线风",
-    "tagline": "衬线排版与黑细线分节，两端对齐，适合算法、科研及海外技术岗位",
+    "name": "学术衬线风",
+    "tagline": "衬线字体与细线分节，适合算法、科研及外企岗位",
     "ats_friendly": true,
-    "supports_photo": false,
+    "supports_photo": true,
     "layout": "single",
     "default_accent": "#1a4f8b",
     "palette": ["#1a4f8b", "#111827", "#7f1d1d", "#14532d", "#312e81"],
@@ -62,13 +68,16 @@
       "margin_x_mm": 13.5,
       "section_gap_px": 9,
       "entry_gap_px": 6.5,
-      "show_photo": false
+      "show_photo": false,
+      "font_family": "serif",
+      "header_style": "template",
+      "photo_shape": "rect"
     }
   },
   {
     "id": "modern-sidebar",
-    "name": "现代双栏侧边栏风",
-    "tagline": "左侧深色信息栏集中呈现联系与技能，右主栏突出核心经历，适合定向投递",
+    "name": "现代双栏风",
+    "tagline": "左侧展示联系方式与技能，右侧突出核心经历",
     "ats_friendly": false,
     "supports_photo": true,
     "layout": "sidebar",
@@ -84,13 +93,16 @@
       "margin_x_mm": 11.0,
       "section_gap_px": 10,
       "entry_gap_px": 7,
-      "show_photo": false
+      "show_photo": false,
+      "font_family": "sans",
+      "header_style": "template",
+      "photo_shape": "rect"
     }
   },
   {
     "id": "fresh-teal",
-    "name": "清雅极简青绿风",
-    "tagline": "青绿细点缀与柔和留白，视觉清爽透气，适合互联网与校招高频投递",
+    "name": "清雅青绿风",
+    "tagline": "青绿点缀与柔和留白，视觉清爽，适合互联网岗位",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -106,7 +118,10 @@
       "margin_x_mm": 14.0,
       "section_gap_px": 10,
       "entry_gap_px": 7.5,
-      "show_photo": false
+      "show_photo": false,
+      "font_family": "sans",
+      "header_style": "template",
+      "photo_shape": "rect"
     }
   }
 ]

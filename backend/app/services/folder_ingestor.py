@@ -357,7 +357,7 @@ def _process_single_file(
                 "file_name": file_name,
                 "sha256": sha[:12],
                 "category": cached_cat,
-                "message": f"内容未变化（SHA256 命中缓存），跳过重复解析：{file_name}",
+                "message": f"文件内容未变化，已跳过：{file_name}",
             },
         )
         return {"status": "cached", "asset_id": cached_id, "facts_created": 0}
@@ -398,7 +398,7 @@ def _process_single_file(
                 if vlm_texts:
                     extracted_text = "\n".join(vlm_texts)
                 elif not extracted_text:
-                    extracted_text = f"扫描版 PDF（{file_name}）：暂未配置视觉模型，可前往设置配置 VLM 后重扫。"
+                    extracted_text = f"扫描版 PDF（{file_name}）：请先在设置中配置图片识别模型后再重新扫描。"
             _queue_emit("file_classified", {"file_name": file_name, "asset_id": asset_id, "category": category})
 
         elif ext == ".docx":
@@ -623,7 +623,7 @@ def execute_folder_scan_batch(
 
     emit(
         "stage",
-        {"stage": "folder_scan_start", "message": f"共发现 {total} 个受支持文件，开始 SHA256 增量检测与多模态识别"},
+        {"stage": "folder_scan_start", "message": f"共发现 {total} 个文件，开始识别..."},
         progress_current=0,
         progress_total=total,
     )

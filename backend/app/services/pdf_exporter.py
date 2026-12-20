@@ -200,7 +200,7 @@ def verify_pdf(
     if expected_pages is not None and len(pages) > expected_pages:
         last_chars = pages[-1].text_chars if pages else 0
         warnings.append(
-            f"实际输出 {len(pages)} 页，超出目标 {expected_pages} 页（末页含 {last_chars} 字符），可使用「智能一页」收敛。"
+            f"实际输出 {len(pages)} 页，超出目标 {expected_pages} 页（末页含 {last_chars} 字），可在右侧「排版检查」中一键调整。"
         )
 
     return PdfVerifyReport(

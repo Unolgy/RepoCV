@@ -185,7 +185,7 @@ def _build_repo_graph(emit: Callable[..., None], max_tokens: int):
             result: dict[str, Any] | None = None
 
             if client.is_text_configured():
-                emit("stage", {"repo_id": repo_id, "stage": "synthesize", "message": f"正在提炼 {repo.full_name} 的真人工程师 STAR 经历..."})
+                emit("stage", {"repo_id": repo_id, "stage": "synthesize", "message": f"正在整理 {repo.full_name} 的项目经历..."})
                 sys_prompt = (
                     "你是资深技术面试官与简历写作专家。根据提供的代码仓库证据，"
                     "输出严格的 JSON 对象，字段包括：project_name(中文项目名), role, summary(1句话背景), "
@@ -401,7 +401,7 @@ def execute_git_deep_read_batch(
 
     emit(
         "stage",
-        {"stage": "deep_read_start", "message": f"开始按预算深读 {total} 个已选仓库（单仓上限 {max_tokens_per_repo} tokens）"},
+        {"stage": "deep_read_start", "message": f"开始解析已选的 {total} 个仓库..."},
         progress_current=0,
         progress_total=total,
     )

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { ResumeRenderer } from "../engine/ResumeRenderer";
+import { renderRichInline, stripRichFormatting } from "../engine/richText";
 import { A4_HEIGHT_PX, calculatePageMetrics } from "../engine/PageMetricsOverlay";
 import { LOCAL_TEMPLATES } from "../engine/templateLoader";
 import type { ResumeDocument } from "../types/resume";
@@ -113,5 +114,85 @@ describe("SSOT ResumeRenderer 与分页测算", () => {
     const overflow = calculatePageMetrics(A4_HEIGHT_PX + 100, 1);
     expect(overflow.pageCount).toBe(2);
     expect(overflow.overflowMm).toBeGreaterThan(25);
+  });
+
+  it("安全渲染富文本语法并支持清除格式与 XSS 防护", () => {
+    const rich =
+      '**加粗** *斜体* <u>下划线</u> <sup>2</sup> <sub>n</sub> <span style="color:#0f6eb4">蓝</span> [链接](https://example.com) <script>x</script>';
+    const { container } = render(<div>{renderRichInline(rich)}</div>);
+    expect(container.querySelector("strong")?.textContent).toBe("加粗");
+    expect(container.querySelector("em")?.textContent).toBe("斜体");
+    expect(container.querySelector("u")?.textContent).toBe("下划线");
+    expect(container.querySelector("sup")?.textContent).toBe("2");
+    expect(container.querySelector("sub")?.textContent).toBe("n");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com");
+    expect(container.querySelector("script")).toBeNull();
+    expect(stripRichFormatting('**重点** <u>下划线</u> [主页](https://a.com)')).toBe(
+      "重点 下划线 主页"
+    );
+  });
+
+  it("支持新增模块类型、隐藏条目过滤与外观 data 属性", () => {
+    const extended: ResumeDocument = {
+      ...mockDoc,
+      style: {
+        ...mockDoc.style,
+        font_family: "serif",
+        header_style: "pill",
+        photo_shape: "circle",
+        show_photo: true,
+      },
+      modules: [
+        {
+          id: "mod_ji",
+          type: "job_intent",
+          title: "求职意向",
+          visible: true,
+          order: 0,
+          content: "",
+          fact_refs: [],
+          items: [
+            {
+              ...mockDoc.modules[0].items[0],
+              id: "ji1",
+              title: "意向岗位",
+              detail: "后端研发",
+            },
+          ],
+        },
+        {
+          id: "mod_campus",
+          type: "campus",
+          title: "校园经历",
+          visible: true,
+          order: 1,
+          content: "",
+          fact_refs: [],
+          items: [
+            {
+              ...mockDoc.modules[1].items[0],
+              id: "c_show",
+              title: "开源社团",
+              bullets_style: "decimal",
+            },
+            {
+              ...mockDoc.modules[1].items[0],
+              id: "c_hide",
+              title: "已隐藏社团",
+              hidden: true,
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(<ResumeRenderer doc={extended} />);
+    const root = container.querySelector(".repocv-doc");
+    expect(root?.getAttribute("data-font")).toBe("serif");
+    expect(root?.getAttribute("data-header-style")).toBe("pill");
+    expect(root?.getAttribute("data-photo-shape")).toBe("circle");
+    expect(container.querySelector(".rc-kv-grid")).toBeTruthy();
+    expect(container.querySelector(".rc-bullets-decimal")).toBeTruthy();
+    expect(container.textContent).toContain("开源社团");
+    expect(container.textContent).not.toContain("已隐藏社团");
   });
 });

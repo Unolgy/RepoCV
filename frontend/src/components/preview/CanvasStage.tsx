@@ -61,7 +61,7 @@ export const CanvasStage: React.FC = () => {
             </span>
           ) : (
             <span className="hidden text-[11px] text-slate-500 2xl:inline tabular-nums">
-              实测高度 {metrics.contentHeightMm}mm / {targetPages * A4_HEIGHT_MM}mm
+              高度 {metrics.contentHeightMm} / {targetPages * A4_HEIGHT_MM}mm
             </span>
           )}
         </div>

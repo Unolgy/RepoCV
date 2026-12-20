@@ -218,7 +218,7 @@ def rank_fact_projects_for_jd(
             else "可作为综合工程能力与代码落地经验补充"
         )
         if fact.source_type == "git_repo":
-            reason += "，且具备源码提交级溯源依据"
+            reason += "，有对应代码仓库记录"
 
         ranked.append(
             RecommendedProjectRank(
@@ -329,7 +329,7 @@ def score_jd_match(
     if top_projects:
         suggestions.append(f"建议将「{top_projects[0].title}」置顶于核心项目经历首位，直接对齐 JD 需求。")
     if not suggestions:
-        suggestions.append("当前简历与目标 JD 匹配度良好，可直接导出矢量 A4 PDF 投递。")
+        suggestions.append("当前简历与目标岗位匹配度良好，可以直接导出 PDF 投递。")
 
     report = JdMatchReport(
         overall_score=overall,

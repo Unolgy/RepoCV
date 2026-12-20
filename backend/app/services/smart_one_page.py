@@ -112,7 +112,7 @@ def build_smart_one_page_plan(
             new_fs = max(8.2, round(rec.font_size_pt - step, 1))
             if new_fs < rec.font_size_pt:
                 delta = round((rec.font_size_pt - new_fs) * 32.0, 1)
-                adjustments.append(f"字号 {rec.font_size_pt}pt → {new_fs}pt（严守 ≥ 8.2pt 底线，节省约 {delta}mm）")
+                adjustments.append(f"字号 {rec.font_size_pt}pt → {new_fs}pt（节省约 {delta}mm）")
                 rec.font_size_pt = new_fs
                 saved_mm += delta
 
@@ -131,7 +131,7 @@ def build_smart_one_page_plan(
                 c_count = _visible_chars(bullet.text)
                 reason = ""
                 if 53 <= width_u <= 59 or 106 <= width_u <= 114:
-                    reason = "接近行尾折行边界，精简 3–5 字可省去 1 个孤字短行"
+                    reason = "该条末尾刚好换行，精简 3–5 字即可省出 1 行空间"
                 elif c_count >= 95:
                     reason = "单条要点信息过长，建议拆分为短句或删除弱相关背景"
                 if reason:

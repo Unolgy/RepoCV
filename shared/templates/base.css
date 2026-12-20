@@ -139,6 +139,226 @@
   display: block;
 }
 
+/* 个人照片形状：直角 / 圆角 / 圆形 */
+.repocv-doc[data-photo-shape="rounded"] .rc-photo-box {
+  border-radius: 6px;
+}
+
+.repocv-doc[data-photo-shape="circle"] .rc-photo-box {
+  width: 26mm;
+  height: 26mm;
+  border-radius: 9999px;
+}
+
+/* 单栏模板开启个人照片时统一左信息右照片 */
+.repocv-doc .rc-header.rc-has-photo {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  text-align: left !important;
+}
+
+.repocv-doc .rc-header.rc-has-photo .rc-header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-header.rc-has-photo .rc-name-row,
+.repocv-doc[data-template="minimal-ats"] .rc-header.rc-has-photo .rc-meta-lines {
+  align-items: flex-start;
+}
+
+.repocv-doc[data-template="minimal-ats"] .rc-header.rc-has-photo .rc-meta-row {
+  justify-content: flex-start;
+}
+
+/* 全局字体风格切换 */
+.repocv-doc[data-font="sans"] {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+}
+
+.repocv-doc[data-font="serif"] {
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", "STSong", "Georgia", "Times New Roman", serif;
+}
+
+.repocv-doc[data-font="mono_accent"] {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
+}
+
+.repocv-doc[data-font="mono_accent"] .rc-date,
+.repocv-doc[data-font="mono_accent"] .rc-entry-link {
+  font-family: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+/* 模块标题风格覆写（header_style != "template"） */
+.repocv-doc[data-header-style="bar"] .rc-sec-title {
+  background: var(--rc-accent-bar) !important;
+  border: none !important;
+  padding: 0 !important;
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex !important;
+  align-items: stretch;
+  gap: 0 !important;
+}
+.repocv-doc[data-header-style="bar"] .rc-sec-title::before {
+  display: none !important;
+  content: none !important;
+}
+.repocv-doc[data-header-style="bar"] .rc-sec-title > span {
+  display: inline-block;
+  background: var(--rc-accent) !important;
+  color: #ffffff !important;
+  padding: 2.5px 12px !important;
+  letter-spacing: 0.8px;
+  border-radius: 0 !important;
+}
+
+.repocv-doc[data-header-style="left_bar"] .rc-sec-title {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid #e5e7eb !important;
+  padding: 0 0 3px 0 !important;
+  display: flex !important;
+  align-items: center;
+  gap: 7px !important;
+}
+.repocv-doc[data-header-style="left_bar"] .rc-sec-title::before {
+  content: "" !important;
+  display: inline-block !important;
+  width: 3.5px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--rc-accent);
+  flex-shrink: 0;
+}
+.repocv-doc[data-header-style="left_bar"] .rc-sec-title > span {
+  background: transparent !important;
+  color: var(--rc-ink) !important;
+  padding: 0 !important;
+}
+
+.repocv-doc[data-header-style="underline"] .rc-sec-title {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1.5px solid var(--rc-accent) !important;
+  padding: 0 0 2px 0 !important;
+  display: block !important;
+}
+.repocv-doc[data-header-style="underline"] .rc-sec-title::before {
+  display: none !important;
+  content: none !important;
+}
+.repocv-doc[data-header-style="underline"] .rc-sec-title > span {
+  background: transparent !important;
+  color: var(--rc-accent) !important;
+  padding: 0 !important;
+}
+
+.repocv-doc[data-header-style="pill"] .rc-sec-title {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+}
+.repocv-doc[data-header-style="pill"] .rc-sec-title::before {
+  display: none !important;
+  content: none !important;
+}
+.repocv-doc[data-header-style="pill"] .rc-sec-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rc-accent-border);
+}
+.repocv-doc[data-header-style="pill"] .rc-sec-title > span {
+  display: inline-block;
+  background: var(--rc-accent-soft) !important;
+  color: var(--rc-accent) !important;
+  border: 1px solid var(--rc-accent-border);
+  border-radius: 999px;
+  padding: 1.5px 11px !important;
+  font-weight: 700;
+}
+
+/* 有序列表 / 纯段落样式 */
+.repocv-doc .rc-bullets.rc-bullets-decimal {
+  list-style: decimal;
+  padding-left: 16px;
+}
+.repocv-doc .rc-bullets.rc-bullets-decimal li {
+  padding-left: 2px;
+}
+.repocv-doc .rc-bullets.rc-bullets-decimal li::before {
+  content: none !important;
+  display: none !important;
+}
+
+.repocv-doc .rc-bullets.rc-bullets-none {
+  list-style: none;
+  padding-left: 0;
+}
+.repocv-doc .rc-bullets.rc-bullets-none li {
+  padding-left: 0;
+}
+.repocv-doc .rc-bullets.rc-bullets-none li::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* 对齐方式 */
+.repocv-doc .rc-align-left { text-align: left !important; }
+.repocv-doc .rc-align-center { text-align: center !important; }
+.repocv-doc .rc-align-right { text-align: right !important; }
+.repocv-doc .rc-align-justify { text-align: justify !important; }
+
+/* 内联图片 */
+.repocv-doc .rc-inline-img {
+  display: block;
+  max-width: 100%;
+  max-height: 44mm;
+  object-fit: contain;
+  margin: 4px 0;
+  border-radius: 3px;
+  border: 1px solid #e5e7eb;
+}
+
+/* 紧凑键值对网格（求职意向 / 报考信息） */
+.repocv-doc .rc-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 16px;
+  font-size: calc(var(--rc-font-size) - 0.25pt);
+  color: var(--rc-ink-secondary);
+}
+.repocv-doc .rc-kv-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.repocv-doc .rc-kv-label {
+  color: var(--rc-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.repocv-doc .rc-kv-value {
+  color: var(--rc-ink);
+  font-weight: 500;
+}
+.repocv-doc .rc-sidebar .rc-kv-grid {
+  grid-template-columns: 1fr;
+}
+.repocv-doc .rc-sidebar .rc-kv-label {
+  color: rgba(255, 255, 255, 0.72);
+}
+.repocv-doc .rc-sidebar .rc-kv-value {
+  color: #ffffff;
+}
+
 .repocv-doc .rc-unconfirmed {
   display: inline;
   padding: 0 2px;

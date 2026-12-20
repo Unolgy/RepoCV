@@ -53,7 +53,7 @@ const SYNTAX_SNIPPETS = [
         <strong className="text-slate-900">MB</strong>。
       </>
     ),
-    tip: "查不到真实数据时先用 【待确认】 占位，导出正式 PDF 前系统会主动拦截提醒。",
+    tip: "暂时不确定具体数据时可先写 【待确认】，导出 PDF 前系统会提醒你补充。",
   },
   {
     title: "高密度 STAR 要点句式",
@@ -86,7 +86,7 @@ const PITFALLS = [
     title: "不要手写 HTML 标签",
     bad: "<b>核心指标</b>",
     good: "**核心指标**",
-    note: "渲染引擎会转义原始 HTML 标签，统一使用 **关键词** 即可。",
+    note: "简历不支持直接写 HTML 标签，加粗统一使用 **关键词** 即可。",
   },
   {
     title: "导出前清零待确认标记",
@@ -209,7 +209,7 @@ export const MarkdownGuideModal: React.FC<{ onClose: () => void }> = ({ onClose 
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-600">
-                  下载后改为个人真实信息，即可直接拖入工作台顶栏「导入资料」自动提取至事实库。
+                  下载后改为个人真实信息，可直接通过顶栏「导入资料」快速导入。
                 </p>
                 <div className="flex items-center gap-2">
                   <button

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type {
   BulletItem,
   LintReport,
+  ModuleType,
   ResumeDocument,
   ResumeEntryItem,
   ResumeModule,
@@ -12,6 +13,90 @@ import type {
   StyleConfig,
   TemplateId,
 } from "../types/resume";
+
+const HEADER_TITLES_ZH: Record<ModuleType, string> = {
+  job_intent: "求职意向",
+  summary: "自我评价",
+  education: "教育背景",
+  skills: "专业技能",
+  experience: "实习经历",
+  work: "工作经历",
+  projects: "核心项目经历",
+  campus: "校园经历",
+  awards: "荣誉证书",
+  certifications: "证书资质",
+  hobbies: "兴趣爱好",
+  exam_info: "报考信息",
+  custom: "补充信息",
+};
+
+const HEADER_TITLES_EN: Record<ModuleType, string> = {
+  job_intent: "Target Role",
+  summary: "Summary",
+  education: "Education",
+  skills: "Skills",
+  experience: "Internships",
+  work: "Work Experience",
+  projects: "Projects",
+  campus: "Campus Experience",
+  awards: "Honors & Awards",
+  certifications: "Certifications",
+  hobbies: "Interests",
+  exam_info: "Exam Info",
+  custom: "Additional Info",
+};
+
+export function buildDefaultEntryForModule(type: ModuleType): ResumeEntryItem[] {
+  const nid = `it_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  if (type === "job_intent") {
+    return [
+      { id: `${nid}_1`, title: "意向岗位", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "后端 / AI 应用开发", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+      { id: `${nid}_2`, title: "意向城市", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "杭州 / 上海", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+      { id: `${nid}_3`, title: "期望薪资", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "面议", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+      { id: `${nid}_4`, title: "到岗时间", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "随时到岗", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+    ];
+  }
+  if (type === "exam_info") {
+    return [
+      { id: `${nid}_1`, title: "报考院校", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+      { id: `${nid}_2`, title: "报考专业", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+    ];
+  }
+  if (type === "work" || type === "campus" || type === "experience" || type === "projects") {
+    return [
+      {
+        id: nid,
+        title: type === "campus" ? "组织 / 社团名称" : type === "projects" ? "新项目名称" : "公司名称",
+        subtitle: "",
+        role: type === "campus" ? "职务 / 角色" : type === "projects" ? "核心开发者" : "职位名称",
+        date_range: "2024.09 - 至今",
+        school: "",
+        tags: [],
+        major: "",
+        degree: "",
+        detail: "",
+        category: "",
+        skills_text: "",
+        link_display: "",
+        link_url: "",
+        summary: "",
+        bullets: [{ id: `b_${nid}`, text: "", fact_refs: [], has_unconfirmed: false, slop_warnings: [] }],
+        fact_refs: [],
+      },
+    ];
+  }
+  if (type === "awards" || type === "certifications") {
+    return [
+      { id: nid, title: "荣誉或证书名称", subtitle: "", role: "", date_range: "2025.05", school: "", tags: [], major: "", degree: "", detail: "级别 / 说明", category: "", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+    ];
+  }
+  if (type === "skills") {
+    return [
+      { id: nid, title: "", subtitle: "", role: "", date_range: "", school: "", tags: [], major: "", degree: "", detail: "", category: "核心技能", skills_text: "", link_display: "", link_url: "", summary: "", bullets: [], fact_refs: [] },
+    ];
+  }
+  return [];
+}
 
 const MAX_HISTORY = 60;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -46,6 +131,12 @@ export interface ResumeState {
   switchTemplate: (templateId: TemplateId, defaultStyle: StyleConfig) => void;
   reorderModules: (activeId: string, overId: string) => void;
   toggleModuleVisibility: (moduleId: string) => void;
+  ensureOrTogglePresetModule: (type: ModuleType, title: string) => string;
+  addCustomModule: (title: string) => string;
+  removeModule: (moduleId: string) => void;
+  moveEntry: (moduleId: string, entryId: string, direction: "up" | "down") => void;
+  toggleEntryHidden: (moduleId: string, entryId: string) => void;
+  toggleHeaderLanguage: (lang: "zh" | "en") => void;
   insertEntryFromFact: (
     moduleType: ResumeModule["type"],
     entry: ResumeEntryItem,
@@ -243,27 +334,133 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       }, true);
     },
 
+    ensureOrTogglePresetModule: (type, title) => {
+      let resultId = "";
+      get().updateDocument((draft) => {
+        const existing = draft.modules.find((m) => m.type === type);
+        if (existing) {
+          existing.visible = !existing.visible;
+          resultId = existing.id;
+          return;
+        }
+        const nid = `mod_${type}_${Date.now().toString(36)}`;
+        const isTextMod = type === "summary" || type === "hobbies";
+        draft.modules.push({
+          id: nid,
+          type,
+          title: title || HEADER_TITLES_ZH[type],
+          visible: true,
+          order: draft.modules.length,
+          content: isTextMod ? (type === "hobbies" ? "技术阅读、开源协作、跑步" : "") : "",
+          text_align: "left",
+          fact_refs: [],
+          items: buildDefaultEntryForModule(type),
+        });
+        resultId = nid;
+      }, true);
+      return resultId;
+    },
+
+    addCustomModule: (title) => {
+      const clean = title.trim() || "自定义模块";
+      const nid = `mod_custom_${Date.now().toString(36)}`;
+      get().updateDocument((draft) => {
+        draft.modules.push({
+          id: nid,
+          type: "custom",
+          title: clean,
+          visible: true,
+          order: draft.modules.length,
+          content: "",
+          text_align: "left",
+          fact_refs: [],
+          items: [
+            {
+              id: `it_${Date.now().toString(36)}`,
+              title: "条目标题",
+              subtitle: "",
+              role: "",
+              date_range: "",
+              school: "",
+              tags: [],
+              major: "",
+              degree: "",
+              detail: "",
+              category: "",
+              skills_text: "",
+              link_display: "",
+              link_url: "",
+              summary: "",
+              bullets: [
+                {
+                  id: `b_${Date.now().toString(36)}`,
+                  text: "",
+                  fact_refs: [],
+                  has_unconfirmed: false,
+                  slop_warnings: [],
+                },
+              ],
+              fact_refs: [],
+            },
+          ],
+        });
+      }, true);
+      return nid;
+    },
+
+    removeModule: (moduleId) => {
+      get().updateDocument((draft) => {
+        draft.modules = draft.modules
+          .filter((m) => m.id !== moduleId)
+          .map((m, idx) => ({ ...m, order: idx }));
+      }, true);
+    },
+
+    moveEntry: (moduleId, entryId, direction) => {
+      get().updateDocument((draft) => {
+        const mod = draft.modules.find((m) => m.id === moduleId);
+        if (!mod) return;
+        const idx = mod.items.findIndex((it) => it.id === entryId);
+        if (idx === -1) return;
+        const nextIdx = direction === "up" ? idx - 1 : idx + 1;
+        if (nextIdx < 0 || nextIdx >= mod.items.length) return;
+        const [moved] = mod.items.splice(idx, 1);
+        mod.items.splice(nextIdx, 0, moved);
+      }, true);
+    },
+
+    toggleEntryHidden: (moduleId, entryId) => {
+      get().updateDocument((draft) => {
+        const item = draft.modules
+          .find((m) => m.id === moduleId)
+          ?.items.find((it) => it.id === entryId);
+        if (item) item.hidden = !item.hidden;
+      }, true);
+    },
+
+    toggleHeaderLanguage: (lang) => {
+      const map = lang === "en" ? HEADER_TITLES_EN : HEADER_TITLES_ZH;
+      get().updateDocument((draft) => {
+        for (const m of draft.modules) {
+          if (m.type !== "custom" && map[m.type]) {
+            m.title = map[m.type];
+          }
+        }
+      }, true);
+    },
+
     insertEntryFromFact: (moduleType, entry, factId) => {
       get().updateDocument((draft) => {
         let mod = draft.modules.find((m) => m.type === moduleType);
         if (!mod) {
-          const titleMap: Record<ResumeModule["type"], string> = {
-            summary: "个人定位",
-            education: "教育背景",
-            skills: "专业技能",
-            experience: "实习经历",
-            projects: "核心项目经历",
-            awards: "竞赛荣誉",
-            certifications: "证书资质",
-            custom: "补充信息",
-          };
           mod = {
             id: `mod_${moduleType}_${Date.now().toString(36)}`,
             type: moduleType,
-            title: titleMap[moduleType],
+            title: HEADER_TITLES_ZH[moduleType],
             visible: true,
             order: draft.modules.length,
             content: "",
+            text_align: "left",
             fact_refs: [],
             items: [],
           };

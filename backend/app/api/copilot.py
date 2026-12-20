@@ -1,4 +1,4 @@
-"""副驾驶 API 路由：行内要点改写、L2 压行 Diff 与流式 SSE 对话。"""
+"""简历助手 API 路由：行内要点改写、L2 压行 Diff 与流式 SSE 对话。"""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def copilot_chat_stream(
     payload: CopilotChatRequest,
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    """右栏副驾驶流式 SSE 对话接口（含证据引用与一键采纳补丁）。"""
+    """右栏简历助手流式 SSE 对话接口（含证据引用与一键采纳补丁）。"""
     row = db.get(ResumeVersion, payload.resume_id)
     if not row:
         raise HTTPException(status_code=404, detail="简历版本不存在")
