@@ -8,7 +8,7 @@ import type { ResumeDocument } from "../types/resume";
 const mockDoc: ResumeDocument = {
   schema_version: "1.0",
   basics: {
-    name: "陈知行",
+    name: "周屿安",
     target_role: "AI 应用工程师",
     phone: "138-0000-0000",
     email: "dev@example.com",
@@ -34,7 +34,7 @@ const mockDoc: ResumeDocument = {
           subtitle: "",
           role: "",
           date_range: "2022.09 - 2026.06",
-          school: "华东理工大学",
+          school: "杭州电子科技大学",
           tags: ["211"],
           major: "计算机科学与技术",
           degree: "本科",

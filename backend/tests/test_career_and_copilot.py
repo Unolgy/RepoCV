@@ -5,11 +5,11 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 SAMPLE_JD = """
-招聘岗位：AI 应用工程 / 后端开发工程师
+招聘岗位：后端与全栈开发 / AI 应用工程师
 岗位职责：
-1. 负责企业级知识库 RAG 检索增强平台后端开发，熟悉 Python、FastAPI、LangGraph。
-2. 负责高并发缓存与异步任务治理，熟悉 Redis、Kafka、PostgreSQL 与 Docker 部署。
-3. 加分项：熟悉 Kubernetes、gRPC、BM25 与 Cross-Encoder 重排优化经验。
+1. 负责研发文档智能检索与流式问答后端开发，熟悉 Python、FastAPI、LangGraph。
+2. 负责日志观测与链路追踪系统性能调优，熟悉 Go、ClickHouse、Redis 与 Docker 部署。
+3. 加分项：熟悉 Kubernetes、gRPC、React 19 与 Playwright 自动化验收经验。
 """
 
 
@@ -29,8 +29,8 @@ def test_jd_match_and_tailor_one_and_two_pages(client: TestClient) -> None:
         "role_relevance",
         "overall",
     }
-    assert "RAG" in report["matched_keywords"]
     assert "FastAPI" in report["matched_keywords"]
+    assert "ClickHouse" in report["matched_keywords"]
     assert any(k in report["missing_keywords"] for k in ("Kubernetes", "gRPC"))
     assert len(report["top_projects"]) >= 1
     assert report["artifact_id"]

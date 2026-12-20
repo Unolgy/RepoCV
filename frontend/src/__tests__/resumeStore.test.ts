@@ -46,7 +46,7 @@ vi.mock("../api/client", () => ({
 const sampleDoc: ResumeDocument = {
   schema_version: "1.0",
   basics: {
-    name: "陈知行",
+    name: "周屿安",
     target_role: "后端开发工程师",
     phone: "138-0000-0000",
     email: "test@example.com",
@@ -107,7 +107,7 @@ describe("useResumeStore Undo/Redo 与模板契约", () => {
     expect(useResumeStore.getState().document!.modules.map((m) => m.id)).toEqual(["mod_a", "mod_b"]);
 
     useResumeStore.getState().undo();
-    expect(useResumeStore.getState().document?.basics.name).toBe("陈知行");
+    expect(useResumeStore.getState().document?.basics.name).toBe("周屿安");
 
     useResumeStore.getState().redo();
     expect(useResumeStore.getState().document?.basics.name).toBe("张明远");

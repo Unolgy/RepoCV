@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
   BriefcaseBusiness,
   CheckCircle2,
   ChevronDown,
@@ -230,11 +231,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
       </div>
 
       {/* 右侧核心操作栏 */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveModal("md_guide")}
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          title="查看 Markdown 简历语法与标准模板教程"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
+          <span className="hidden lg:inline">MD 教程</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveModal("git_ingest")}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
           title="绑定并深读 Git 仓库取证"
         >
           <FolderGit2 className="h-3.5 w-3.5 text-[#0f6eb4]" />
@@ -244,7 +255,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
         <button
           type="button"
           onClick={() => setActiveModal("folder_ingest")}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
           title="扫描个人资料文件夹（文档与图片多模态解析）"
         >
           <FolderOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
@@ -254,7 +265,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
         <button
           type="button"
           onClick={() => setActiveModal("career_toolbox")}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
           title="JD 匹配与 ATS 评分、HR 开场白与面试防坑题库"
         >
           <BriefcaseBusiness className="h-3.5 w-3.5 text-[#0f6eb4]" />
@@ -298,7 +309,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           <button
             type="button"
             onClick={() => setStyleOpen((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               styleOpen
                 ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
                 : "border-slate-200 text-slate-700 hover:bg-slate-50"
@@ -363,7 +374,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
         <button
           type="button"
           onClick={onOpenExportModal}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-[#0d5e9b]"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-[#0d5e9b]"
         >
           <Download className="h-3.5 w-3.5" />
           导出 PDF

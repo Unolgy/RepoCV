@@ -61,6 +61,7 @@ export function buildStyleVars(style: StyleConfig): CSSProperties {
   } as CSSProperties;
 }
 
-export function getTemplateMeta(templateId: TemplateId, pool: TemplateMeta[] = LOCAL_TEMPLATES): TemplateMeta {
-  return pool.find((t) => t.id === templateId) || pool[0];
+export function getTemplateMeta(templateId: TemplateId, pool?: TemplateMeta[]): TemplateMeta {
+  const source = pool && pool.length > 0 ? pool : LOCAL_TEMPLATES;
+  return source.find((t) => t.id === templateId) || source[0] || LOCAL_TEMPLATES[0];
 }

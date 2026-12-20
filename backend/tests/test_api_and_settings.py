@@ -32,7 +32,7 @@ def test_resume_fork_snapshot_and_json_roundtrip(client: TestClient) -> None:
 
     restored = client.post(f"/api/v1/resumes/{fork_id}/snapshots/{snap_id}/restore")
     assert restored.status_code == 200
-    assert restored.json()["document_json"]["basics"]["name"] == "陈知行"
+    assert restored.json()["document_json"]["basics"]["name"] == "周屿安"
 
     # JSON 导出与导入
     exported = client.get(f"/api/v1/resumes/{fork_id}/export/json")

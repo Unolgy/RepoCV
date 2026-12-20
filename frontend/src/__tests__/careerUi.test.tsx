@@ -75,7 +75,7 @@ describe("Phase 3 求职工具箱界面", () => {
         document_json: {
           schema_version: "1.0",
           basics: {
-            name: "陈知行",
+            name: "周屿安",
             target_role: "AI 应用工程师",
             phone: "",
             email: "",

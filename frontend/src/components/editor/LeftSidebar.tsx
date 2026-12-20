@@ -130,6 +130,7 @@ const ResumeEditorPane: React.FC = () => {
 
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
   const focusItem = useWorkbenchStore((s) => s.focusItem);
+  const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
 
   const facts = useVaultStore((s) => s.facts);
   const factsById = useVaultStore((s) => s.factsById);
@@ -154,6 +155,15 @@ const ResumeEditorPane: React.FC = () => {
 
   return (
     <div className="flex-1 overflow-y-auto p-3 space-y-2.5 rc-scroll">
+      <button
+        type="button"
+        onClick={() => setActiveModal("md_guide")}
+        className="flex w-full items-center justify-between rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-left text-[11px] text-[#0f6eb4] hover:bg-sky-100/60"
+      >
+        <span>不熟悉 Markdown？点击查看 1 分钟语法与标准模板</span>
+        <span className="shrink-0 font-medium underline">打开教程</span>
+      </button>
+
       {/* 顶部基本信息折叠卡 */}
       <div className="rounded-lg border border-slate-200 bg-white">
         <button

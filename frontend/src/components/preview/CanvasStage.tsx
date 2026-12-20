@@ -45,10 +45,10 @@ export const CanvasStage: React.FC = () => {
   return (
     <section className="relative flex min-w-0 flex-1 flex-col rc-canvas-dots">
       {/* 紧凑画布状态条 */}
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-sm">
-        <div className="flex items-center gap-2 text-xs">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-slate-200/80 bg-white/85 px-3 backdrop-blur-sm">
+        <div className="flex shrink-0 items-center gap-1.5 text-xs">
           <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 tabular-nums">
-            共 {metrics.pageCount} 页（目标 {targetPages} 页）
+            {metrics.pageCount} 页<span className="hidden xl:inline">（目标 {targetPages} 页）</span>
           </span>
           <span
             className={`rounded-md border px-2 py-0.5 font-medium tabular-nums ${fillColor}`}
@@ -60,13 +60,13 @@ export const CanvasStage: React.FC = () => {
               超出 {metrics.overflowMm}mm
             </span>
           ) : (
-            <span className="hidden text-[11px] text-slate-500 sm:inline tabular-nums">
+            <span className="hidden text-[11px] text-slate-500 2xl:inline tabular-nums">
               实测高度 {metrics.contentHeightMm}mm / {targetPages * A4_HEIGHT_MM}mm
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setCanvasZoom(canvasZoom - 0.1)}

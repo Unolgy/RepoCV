@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { LOCAL_TEMPLATES } from "../engine/templateLoader";
 import type { TemplateMeta } from "../types/template";
 
 export interface PageMetrics {
@@ -27,7 +28,8 @@ export interface WorkbenchState {
     | "fork"
     | "git_ingest"
     | "folder_ingest"
-    | "career_toolbox";
+    | "career_toolbox"
+    | "md_guide";
 
   setTemplates: (templates: TemplateMeta[]) => void;
   setLeftTab: (tab: "editor" | "vault") => void;
@@ -39,7 +41,7 @@ export interface WorkbenchState {
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set) => ({
-  templates: [],
+  templates: LOCAL_TEMPLATES,
   leftTab: "editor",
   rightPanelOpen: true,
   canvasZoom: 0.9,

@@ -33,6 +33,8 @@ RepoCV/
 
 ## 快速启动
 
+> 第一次使用 Markdown 写简历？可先查看 [Markdown 简历写作快速入门](docs/markdown-resume-guide.md)，或在工作台顶栏点击 **「MD 教程」** 一键复制/下载标准 `.md` 模板。
+
 ### Windows（PowerShell）
 
 ```powershell

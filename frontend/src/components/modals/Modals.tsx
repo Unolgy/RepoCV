@@ -20,6 +20,7 @@ import { SOURCE_TYPE_LABELS } from "../editor/FactEvidenceBadge";
 import { GitIngestModal } from "../ingest/GitIngestModal";
 import { FolderIngestModal } from "../ingest/FolderIngestModal";
 import { CareerToolboxModal } from "../career/CareerToolboxModal";
+import { MarkdownGuideModal } from "./MarkdownGuideModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -720,5 +721,6 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "git_ingest") return <GitIngestModal onClose={close} />;
   if (activeModal === "folder_ingest") return <FolderIngestModal onClose={close} />;
   if (activeModal === "career_toolbox") return <CareerToolboxModal onClose={close} />;
+  if (activeModal === "md_guide") return <MarkdownGuideModal onClose={close} />;
   return null;
 };
