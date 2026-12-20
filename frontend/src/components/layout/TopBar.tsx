@@ -325,9 +325,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
                 ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
                 : "border-slate-200 text-slate-700 hover:bg-slate-50"
             }`}
+            title="调整主题皮肤色、字体、标题样式与字号间距"
           >
             <Palette className="h-3.5 w-3.5" />
-            模板与样式
+            版面样式
           </button>
           {styleOpen && (
             <div className="absolute right-0 top-10">

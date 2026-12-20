@@ -41,6 +41,9 @@ BulletsStyle = Literal["disc", "decimal", "none"]
 FontFamilyStyle = Literal["sans", "serif", "kaiti", "mono_accent"]
 HeaderStyle = Literal["template", "bar", "left_bar", "underline", "pill"]
 PhotoShape = Literal["rect", "rounded", "circle"]
+HeaderLayout = Literal["grid3", "grid2", "inline"]
+HeaderAlign = Literal["auto", "left", "center", "right"]
+PhotoPosition = Literal["right", "left"]
 
 
 class ResumeLink(BaseModel):
@@ -66,6 +69,7 @@ class ResumeBasics(BaseModel):
     tagline: str = ""
     extra_fields: list[ResumeLink] = Field(default_factory=list)
     links: list[ResumeLink] = Field(default_factory=list)
+    meta_order: list[str] = Field(default_factory=list)
     photo_asset_id: str | None = None
     fact_refs: list[str] = Field(default_factory=list)
 
@@ -141,6 +145,10 @@ class StyleConfig(BaseModel):
     font_family: FontFamilyStyle = "sans"
     header_style: HeaderStyle = "template"
     photo_shape: PhotoShape = "rect"
+    photo_scale: float = Field(default=1.0, ge=0.6, le=1.6)
+    header_layout: HeaderLayout = "grid3"
+    header_align: HeaderAlign = "auto"
+    photo_position: PhotoPosition = "right"
 
 
 class ResumeDocument(BaseModel):

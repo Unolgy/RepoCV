@@ -148,6 +148,52 @@ def test_rich_text_new_modules_hidden_and_inline_image(client: TestClient) -> No
     assert "隐藏社团" not in html_out
     assert "开源阅读与跑步" in html_out
 
+    # 照片缩放变量与内联配图宽度解析钳位
+    scaled_style = StyleConfig(photo_scale=1.3)
+    scaled_html = render_resume_html(doc, scaled_style, title="照片缩放测试")
+    assert "--rc-photo-scale: 1.3" in scaled_html
+
+    sized_img = render_inline_text(f"![架构图|w=280]({data['url']})")
+    assert 'alt="架构图"' in sized_img
+    assert 'style="width:280px;max-height:none"' in sized_img
+
+    clamped_low = render_inline_text(f"![小图|w=20]({data['url']})")
+    assert 'style="width:60px;max-height:none"' in clamped_low
+
+    clamped_high = render_inline_text(f"![大图|w=999]({data['url']})")
+    assert 'style="width:620px;max-height:none"' in clamped_high
+
+    # 默认演示数据使用哈佛大学与 26 计算机科学技术
+    seed_ver = client.get("/api/v1/resumes/res_one_page_ai").json()
+    edu_mod = next(m for m in seed_ver["document_json"]["modules"] if m["type"] == "education")
+    assert edu_mod["items"][0]["school"] == "哈佛大学"
+    assert edu_mod["items"][0]["major"] == "26 计算机科学技术"
+
+    # 头部桌面网格、对齐方式、照片居左与自定义信息顺序
+    doc.basics.phone = "139-0000-0001"
+    doc.basics.email = "demo@example.com"
+    doc.basics.location = "波士顿"
+    doc.basics.gender = "男"
+    doc.basics.meta_order = ["location", "gender", "phone", "email"]
+    header_style = StyleConfig(
+        template_id="classic-blue",
+        show_photo=True,
+        header_layout="grid2",
+        header_align="center",
+        photo_position="left",
+    )
+    header_html = render_resume_html(doc, header_style, title="头部排布测试")
+    assert 'data-header-layout="grid2"' in header_html
+    assert 'data-header-align="center"' in header_html
+    assert 'data-photo-position="left"' in header_html
+    assert "rc-meta-grid-2" in header_html
+    assert (
+        header_html.index('data-meta-key="location"')
+        < header_html.index('data-meta-key="gender"')
+        < header_html.index('data-meta-key="phone"')
+        < header_html.index('data-meta-key="email"')
+    )
+
 
 def test_template_recognize_style_and_basics_sync(client: TestClient) -> None:
     import io

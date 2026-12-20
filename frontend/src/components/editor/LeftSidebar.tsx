@@ -46,11 +46,15 @@ import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { FactItem, FactType } from "../../types/fact";
 import type {
   BulletsStyle,
+  HeaderAlign,
+  HeaderLayout,
+  PhotoPosition,
   PhotoShape,
   ResumeEntryItem,
   ResumeModule,
   TextAlign,
 } from "../../types/resume";
+import { buildOrderedBasicsMeta } from "../../engine/basicsMeta";
 import { DateRangeInput } from "./DateRangeInput";
 import { FactEvidenceBadge, SOURCE_TYPE_LABELS } from "./FactEvidenceBadge";
 import { ModuleManagerPanel } from "./ModuleManagerPanel";
@@ -152,6 +156,8 @@ const ResumeEditorPane: React.FC = () => {
   const addBullet = useResumeStore((s) => s.addBullet);
   const removeBullet = useResumeStore((s) => s.removeBullet);
   const toggleFactRefOnBullet = useResumeStore((s) => s.toggleFactRefOnBullet);
+  const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
+  const resetBasicsMetaOrder = useResumeStore((s) => s.resetBasicsMetaOrder);
 
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
   const selectedEntryId = useWorkbenchStore((s) => s.selectedEntryId);
@@ -167,6 +173,8 @@ const ResumeEditorPane: React.FC = () => {
   const [selectionTick, setSelectionTick] = useState(0);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoErr, setPhotoErr] = useState("");
+  const [dragMetaKey, setDragMetaKey] = useState<string | null>(null);
+  const [dragOverMetaKey, setDragOverMetaKey] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const sensors = useSensors(
@@ -371,7 +379,189 @@ const ResumeEditorPane: React.FC = () => {
                       ))}
                     </div>
                   </div>
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-600">
+                      <span>照片大小</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-slate-700 tabular-nums">
+                          {Math.round((doc.style.photo_scale ?? 1) * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateStyle({ photo_scale: 1.0 })}
+                          className="rounded border border-slate-200 bg-white px-1 py-0.2 text-[9.5px] text-slate-500 hover:text-slate-800"
+                        >
+                          重置
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={1.6}
+                      step={0.05}
+                      value={doc.style.photo_scale ?? 1}
+                      onChange={(e) =>
+                        updateStyle({ photo_scale: parseFloat(e.target.value) }, false)
+                      }
+                      className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-[#0f6eb4]"
+                    />
+                    <div className="text-[9.5px] text-slate-400">
+                      也可在右侧画布拖拽照片右下角实时缩放
+                    </div>
+                  </div>
                   {photoErr && <div className="text-[10px] text-rose-600">{photoErr}</div>}
+                </div>
+              </div>
+
+              {/* 头部排布、对齐、照片方位与信息项顺序拖拽 */}
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-700">头部排布与位置</span>
+                  {(doc.basics.meta_order || []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetBasicsMetaOrder}
+                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-800"
+                    >
+                      恢复默认顺序
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 text-[10.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-slate-500">信息排布</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          ["grid3", "3 列网格"],
+                          ["grid2", "2 列网格"],
+                          ["inline", "紧凑行排"],
+                        ] as Array<[HeaderLayout, string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => updateStyle({ header_layout: mode })}
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            (doc.style.header_layout || "grid3") === mode
+                              ? "bg-[#0f6eb4] text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-slate-500">对齐方式</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          ["auto", "默认"],
+                          ["left", "居左"],
+                          ["center", "居中"],
+                          ["right", "居右"],
+                        ] as Array<[HeaderAlign, string]>
+                      ).map(([align, label]) => (
+                        <button
+                          key={align}
+                          type="button"
+                          onClick={() => updateStyle({ header_align: align })}
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            (doc.style.header_align || "auto") === align
+                              ? "bg-slate-900 text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-slate-500">照片位置</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          ["left", "居左"],
+                          ["right", "居右"],
+                        ] as Array<[PhotoPosition, string]>
+                      ).map(([pos, label]) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => updateStyle({ photo_position: pos })}
+                          className={`rounded px-2 py-0.5 text-[10px] ${
+                            (doc.style.photo_position || "right") === pos
+                              ? "bg-slate-900 text-white"
+                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-t border-slate-200/70 pt-2">
+                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                    <span>信息顺序（拖动调位）</span>
+                    <span className="text-[9.5px] text-slate-400">画布也可直接拖</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {buildOrderedBasicsMeta(doc.basics).map((item) => {
+                      const chipText = item.label || item.display.slice(0, 8);
+                      const isOver = dragOverMetaKey === item.key;
+                      const isDragging = dragMetaKey === item.key;
+                      return (
+                        <div
+                          key={item.key}
+                          draggable
+                          data-meta-chip={item.key}
+                          onDragStart={(e) => {
+                            setDragMetaKey(item.key);
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", item.key);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverMetaKey !== item.key) setDragOverMetaKey(item.key);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverMetaKey === item.key) setDragOverMetaKey(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const fromKey = dragMetaKey || e.dataTransfer.getData("text/plain");
+                            setDragMetaKey(null);
+                            setDragOverMetaKey(null);
+                            if (fromKey && fromKey !== item.key) {
+                              reorderBasicsMeta(fromKey, item.key);
+                            }
+                          }}
+                          onDragEnd={() => {
+                            setDragMetaKey(null);
+                            setDragOverMetaKey(null);
+                          }}
+                          title={`${item.label ? `${item.label}：` : ""}${item.display}`}
+                          className={`flex cursor-grab items-center gap-1 rounded border bg-white px-1.5 py-1 text-[10.5px] transition active:cursor-grabbing ${
+                            isOver
+                              ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
+                              : "border-slate-200 text-slate-700 hover:border-slate-300"
+                          } ${isDragging ? "opacity-45" : ""}`}
+                        >
+                          <GripVertical className="h-3 w-3 shrink-0 text-slate-400" />
+                          <span className="truncate">{chipText}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

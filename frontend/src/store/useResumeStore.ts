@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../api/client";
 import { useVaultStore } from "./useVaultStore";
+import { buildOrderedBasicsMeta, moveMetaKey } from "../engine/basicsMeta";
 import type {
   BulletItem,
   LintReport,
@@ -164,6 +165,9 @@ export interface ResumeState {
     bulletId: string,
     factId: string
   ) => void;
+  resizeInlineImage: (src: string, widthPx: number | null) => void;
+  reorderBasicsMeta: (fromKey: string, toKey: string) => void;
+  resetBasicsMetaOrder: () => void;
 }
 
 export const useResumeStore = create<ResumeState>((set, get) => {
@@ -674,6 +678,66 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         } else {
           bullet.fact_refs.push(factId);
         }
+      }, true);
+    },
+
+    resizeInlineImage: (src, widthPx) => {
+      if (!src) return;
+      const escapedSrc = src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`!\\[([^\\]]*)\\]\\(${escapedSrc}\\)`, "g");
+      const clamped =
+        widthPx === null ? null : Math.max(60, Math.min(620, Math.round(widthPx)));
+      const rewrite = (text: string): string => {
+        if (!text || !text.includes(src)) return text;
+        return text.replace(re, (_, rawAlt: string) => {
+          const cleanAlt = rawAlt.replace(/\|w=\d{2,3}$/, "");
+          return clamped === null
+            ? `![${cleanAlt}](${src})`
+            : `![${cleanAlt}|w=${clamped}](${src})`;
+        });
+      };
+
+      let changed = false;
+      const applyField = (val: string): string => {
+        const next = rewrite(val);
+        if (next !== val) changed = true;
+        return next;
+      };
+
+      get().updateDocument((draft) => {
+        for (const mod of draft.modules) {
+          mod.content = applyField(mod.content);
+          for (const item of mod.items) {
+            item.detail = applyField(item.detail);
+            item.summary = applyField(item.summary);
+            item.skills_text = applyField(item.skills_text);
+            for (const b of item.bullets) {
+              b.text = applyField(b.text);
+            }
+          }
+        }
+        if (!changed) {
+          return;
+        }
+      }, true);
+    },
+
+    reorderBasicsMeta: (fromKey, toKey) => {
+      const cur = get().document;
+      if (!cur || !fromKey || !toKey || fromKey === toKey) return;
+      const currentKeys = buildOrderedBasicsMeta(cur.basics).map((item) => item.key);
+      const nextOrder = moveMetaKey(currentKeys, fromKey, toKey);
+      if (nextOrder.join(",") === currentKeys.join(",")) return;
+      get().updateDocument((draft) => {
+        draft.basics.meta_order = nextOrder;
+      }, true);
+    },
+
+    resetBasicsMetaOrder: () => {
+      const cur = get().document;
+      if (!cur || !(cur.basics.meta_order || []).length) return;
+      get().updateDocument((draft) => {
+        draft.basics.meta_order = [];
       }, true);
     },
   };

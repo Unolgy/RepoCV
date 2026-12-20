@@ -1,9 +1,10 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import type { ResumeDocument, ResumeEntryItem, ResumeModule, StyleConfig } from "../types/resume";
 import { buildStyleVars, ensureTemplateStylesInjected, getTemplateMeta } from "./templateLoader";
 import type { TemplateMeta } from "../types/template";
 
-import { renderRichInline, sanitizeLinkUrl } from "./richText";
+import { renderRichInline, sanitizeLinkUrl, type RichRenderOptions } from "./richText";
+import { buildOrderedBasicsMeta, type BasicsMetaItem } from "./basicsMeta";
 
 const SIDEBAR_MODULE_TYPES = new Set([
   "skills",
@@ -19,9 +20,119 @@ export function sanitizeUrl(url: string): string {
 }
 
 /** 安全渲染内联富文本与 【待确认】 提醒标，绝不使用 dangerouslySetInnerHTML。 */
-export function renderInlineNodes(text: string): React.ReactNode[] {
-  return renderRichInline(text);
+export function renderInlineNodes(
+  text: string,
+  options?: RichRenderOptions
+): React.ReactNode[] {
+  return renderRichInline(text, "rt", 0, options);
 }
+
+const PHOTO_SCALE_MIN = 0.6;
+const PHOTO_SCALE_MAX = 1.6;
+
+interface ResizablePhotoBoxProps {
+  photoUrl: string | null;
+  photoShape: string;
+  photoScale: number;
+  canvasZoom: number;
+  onSelect: () => void;
+  onResizeScale?: (scale: number) => void;
+}
+
+const ResizablePhotoBox: React.FC<ResizablePhotoBoxProps> = ({
+  photoUrl,
+  photoShape,
+  photoScale,
+  canvasZoom,
+  onSelect,
+  onResizeScale,
+}) => {
+  const [draftScale, setDraftScale] = useState<number | null>(null);
+  const currentScale = draftScale ?? photoScale;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onResizeScale) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const zoom = canvasZoom > 0 ? canvasZoom : 1;
+    const isCircle = photoShape === "circle";
+    // 1mm ≈ 3.7795px (96dpi)
+    const baseW = (isCircle ? 26 : 24) * 3.7795;
+    const baseH = (isCircle ? 26 : 33.6) * 3.7795;
+    let latest = photoScale;
+    setDraftScale(latest);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
+      const deltaScale = (dx / baseW + dy / baseH) / 2;
+      const next = Math.max(
+        PHOTO_SCALE_MIN,
+        Math.min(PHOTO_SCALE_MAX, Math.round((photoScale + deltaScale) * 100) / 100)
+      );
+      latest = next;
+      setDraftScale(next);
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDraftScale(null);
+      if (latest !== photoScale) {
+        onResizeScale(latest);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div
+      className={`rc-photo-wrap${draftScale !== null ? " rc-resizing" : ""}`}
+      style={
+        draftScale !== null
+          ? ({ "--rc-photo-scale": String(draftScale) } as React.CSSProperties)
+          : undefined
+      }
+    >
+      <div
+        className={`rc-photo-box rc-clickable${photoUrl ? "" : " rc-photo-empty"}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+      >
+        {photoUrl ? (
+          <img src={photoUrl} alt="证件照" draggable={false} />
+        ) : (
+          "个人照片"
+        )}
+      </div>
+      {onResizeScale && (
+        <div
+          className="rc-resize-handle rc-no-print"
+          data-resize-role="photo"
+          title="拖拽缩放个人照片（双击恢复 100%）"
+          onPointerDown={handlePointerDown}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onResizeScale(1.0);
+          }}
+        />
+      )}
+      {draftScale !== null && (
+        <span className="rc-resize-badge rc-no-print">
+          {Math.round(currentScale * 100)}%
+        </span>
+      )}
+    </div>
+  );
+};
 
 interface ResumeRendererProps {
   doc: ResumeDocument;
@@ -33,6 +144,10 @@ interface ResumeRendererProps {
   pageRef?: React.RefObject<HTMLDivElement | null>;
   minPages?: number;
   embedded?: boolean;
+  canvasZoom?: number;
+  onResizePhotoScale?: (scale: number) => void;
+  onResizeInlineImage?: (src: string, widthPx: number | null) => void;
+  onReorderMeta?: (fromKey: string, toKey: string) => void;
 }
 
 export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
@@ -45,7 +160,14 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   pageRef,
   minPages = 1,
   embedded = false,
+  canvasZoom = 1,
+  onResizePhotoScale,
+  onResizeInlineImage,
+  onReorderMeta,
 }) => {
+  const [draggingMetaKey, setDraggingMetaKey] = useState<string | null>(null);
+  const [dragOverMetaKey, setDragOverMetaKey] = useState<string | null>(null);
+
   useEffect(() => {
     ensureTemplateStylesInjected();
   }, []);
@@ -53,6 +175,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   const activeStyle = style || doc.style;
   const meta = getTemplateMeta(activeStyle.template_id, templates);
   const styleVars = buildStyleVars(activeStyle);
+  const richOpts: RichRenderOptions = { canvasZoom, onResizeInlineImage };
   const orderedModules = [...doc.modules]
     .filter((m) => m.visible)
     .sort((a, b) => a.order - b.order);
@@ -61,31 +184,20 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     ? `/api/v1/assets/${doc.basics.photo_asset_id}/file?variant=cropped`
     : null;
 
+  const photoShape = activeStyle.photo_shape || "rect";
+  const photoScale = activeStyle.photo_scale ?? 1.0;
+
   const renderPhotoBox = () => {
     if (!activeStyle.show_photo || !meta.supports_photo) return null;
-    if (photoUrl) {
-      return (
-        <div
-          className="rc-photo-box rc-clickable"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectModule?.("basics", null);
-          }}
-        >
-          <img src={photoUrl} alt="证件照" />
-        </div>
-      );
-    }
     return (
-      <div
-        className="rc-photo-box rc-photo-empty rc-clickable"
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectModule?.("basics", null);
-        }}
-      >
-        个人照片
-      </div>
+      <ResizablePhotoBox
+        photoUrl={photoUrl}
+        photoShape={photoShape}
+        photoScale={photoScale}
+        canvasZoom={canvasZoom}
+        onSelect={() => onSelectModule?.("basics", null)}
+        onResizeScale={onResizePhotoScale}
+      />
     );
   };
 
@@ -124,7 +236,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             item.text_align && item.text_align !== "left" ? ` rc-align-${item.text_align}` : ""
           }`}
         >
-          {renderInlineNodes(item.detail)}
+          {renderInlineNodes(item.detail, richOpts)}
         </div>
       )}
     </div>
@@ -173,14 +285,16 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           {item.date_range && <span className="rc-date">{item.date_range}</span>}
         </div>
         {item.summary.trim() && (
-          <div className={`rc-entry-summary${alignCls}`}>{renderInlineNodes(item.summary)}</div>
+          <div className={`rc-entry-summary${alignCls}`}>
+            {renderInlineNodes(item.summary, richOpts)}
+          </div>
         )}
         {item.bullets.some((b) => b.text.trim()) && (
           <ul className={`rc-bullets${listMod}${alignCls}`}>
             {item.bullets
               .filter((b) => b.text.trim())
               .map((b) => (
-                <li key={b.id}>{renderInlineNodes(b.text)}</li>
+                <li key={b.id}>{renderInlineNodes(b.text, richOpts)}</li>
               ))}
           </ul>
         )}
@@ -202,7 +316,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
 
     if (mod.type === "summary" || mod.type === "hobbies") {
       if (mod.content.trim()) {
-        body = <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>;
+        body = (
+          <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content, richOpts)}</p>
+        );
       }
     } else if (mod.type === "job_intent" || mod.type === "exam_info") {
       const kvItems = visibleItems.filter((it) => it.title.trim() || it.detail.trim());
@@ -214,13 +330,15 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
                 {kvItems.map((it) => (
                   <div key={it.id} className="rc-kv-item">
                     <span className="rc-kv-label">{it.title}：</span>
-                    <span className="rc-kv-value">{renderInlineNodes(it.detail)}</span>
+                    <span className="rc-kv-value">{renderInlineNodes(it.detail, richOpts)}</span>
                   </div>
                 ))}
               </div>
             )}
             {mod.content.trim() && (
-              <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>
+              <p className={`rc-summary${modAlignCls}`}>
+                {renderInlineNodes(mod.content, richOpts)}
+              </p>
             )}
           </>
         );
@@ -234,7 +352,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             {visibleItems.map((it) => (
               <li key={it.id}>
                 {it.category.trim() && <strong>{it.category}：</strong>}
-                {renderInlineNodes(it.skills_text)}
+                {renderInlineNodes(it.skills_text, richOpts)}
               </li>
             ))}
           </ul>
@@ -255,7 +373,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
               <li key={it.id}>
                 <span>
                   {it.title.trim() && <strong>{it.title}</strong>}
-                  {it.detail.trim() && <> · {renderInlineNodes(it.detail)}</>}
+                  {it.detail.trim() && <> · {renderInlineNodes(it.detail, richOpts)}</>}
                 </span>
                 {it.date_range && <span className="rc-date">{it.date_range}</span>}
               </li>
@@ -268,7 +386,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         body = (
           <>
             {mod.content.trim() && (
-              <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content)}</p>
+              <p className={`rc-summary${modAlignCls}`}>
+                {renderInlineNodes(mod.content, richOpts)}
+              </p>
             )}
             {visibleItems.map((it) => renderEntryItem(mod.id, it))}
           </>
@@ -295,24 +415,71 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   };
 
   const b = doc.basics;
-  const extraParts = (b.extra_fields || [])
-    .filter((ef) => ef.display.trim())
-    .map((ef) => (ef.label ? `${ef.label}：${ef.display}` : ef.display));
-  const row1 = [
-    b.gender || "",
-    b.age || "",
-    b.political_status || "",
-    b.phone ? `电话：${b.phone}` : "",
-    b.email ? `邮箱：${b.email}` : "",
-    b.location,
-    b.status_line,
-    ...extraParts,
-  ].filter(Boolean);
-
+  const metaItems = buildOrderedBasicsMeta(b);
   const photoBoxNode = renderPhotoBox();
   const fontFamily = activeStyle.font_family || "sans";
   const headerStyle = activeStyle.header_style || "template";
-  const photoShape = activeStyle.photo_shape || "rect";
+  const headerLayout = activeStyle.header_layout || "grid3";
+  const headerAlign = activeStyle.header_align || "auto";
+  const photoPosition = activeStyle.photo_position || "right";
+
+  const renderMetaContent = (item: BasicsMetaItem) => (
+    <>
+      {item.label ? <span className="rc-meta-cell-label">{item.label}：</span> : null}
+      {item.url ? (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {item.display}
+        </a>
+      ) : (
+        item.display
+      )}
+    </>
+  );
+
+  const buildDragProps = (key: string) => {
+    if (!onReorderMeta) return {};
+    return {
+      draggable: true,
+      "data-meta-key": key,
+      title: "按住拖拽与其他信息项互换位置",
+      onClick: (e: React.MouseEvent) => e.stopPropagation(),
+      onDragStart: (e: React.DragEvent) => {
+        e.stopPropagation();
+        setDraggingMetaKey(key);
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", key);
+      },
+      onDragOver: (e: React.DragEvent) => {
+        if (!draggingMetaKey && !e.dataTransfer.types.includes("text/plain")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        if (dragOverMetaKey !== key) setDragOverMetaKey(key);
+      },
+      onDragLeave: () => {
+        if (dragOverMetaKey === key) setDragOverMetaKey(null);
+      },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const fromKey = draggingMetaKey || e.dataTransfer.getData("text/plain");
+        setDraggingMetaKey(null);
+        setDragOverMetaKey(null);
+        if (fromKey && fromKey !== key) {
+          onReorderMeta(fromKey, key);
+        }
+      },
+      onDragEnd: () => {
+        setDraggingMetaKey(null);
+        setDragOverMetaKey(null);
+      },
+    };
+  };
 
   return (
     <div
@@ -321,6 +488,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
       data-font={fontFamily}
       data-header-style={headerStyle}
       data-photo-shape={photoShape}
+      data-header-layout={headerLayout}
+      data-header-align={headerAlign}
+      data-photo-position={photoPosition}
       style={styleVars}
     >
       <div
@@ -339,34 +509,21 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
               <div>
                 <div className="rc-side-block-title">联系方式</div>
                 <div className="rc-side-meta">
-                  {[
-                    b.gender || "",
-                    b.age || "",
-                    b.political_status || "",
-                    b.location,
-                    b.phone,
-                    b.email,
-                    b.status_line,
-                    ...extraParts,
-                  ]
-                    .filter(Boolean)
-                    .map((line, i) => (
-                      <div key={i}>{line}</div>
-                    ))}
-                  {b.links.map((lk, i) => {
-                    const url = sanitizeUrl(lk.url || lk.display);
-                    return (
-                      <div key={`lk_${i}`}>
-                        {url ? (
-                          <a href={url} target="_blank" rel="noreferrer">
-                            {lk.display}
-                          </a>
-                        ) : (
-                          lk.display
-                        )}
-                      </div>
-                    );
-                  })}
+                  {metaItems.map((item) => (
+                    <div
+                      key={item.key}
+                      className={
+                        onReorderMeta
+                          ? `rc-meta-cell rc-meta-cell-draggable${
+                              dragOverMetaKey === item.key ? " rc-meta-cell-dragover" : ""
+                            }${draggingMetaKey === item.key ? " rc-meta-cell-dragging" : ""}`
+                          : "rc-meta-cell"
+                      }
+                      {...buildDragProps(item.key)}
+                    >
+                      {renderMetaContent(item)}
+                    </div>
+                  ))}
                 </div>
               </div>
               {orderedModules
@@ -394,37 +551,44 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
                 </div>
                 {b.tagline && <div className="rc-tagline">{b.tagline}</div>}
                 <div className="rc-meta-lines">
-                  {row1.length > 0 && (
-                    <div className="rc-meta-row">
-                      {row1.map((part, i) => (
-                        <span key={i}>{part}</span>
-                      ))}
-                    </div>
-                  )}
-                  {b.links.length > 0 && (
-                    <div className="rc-meta-row">
-                      {b.links.map((lk, i) => {
-                        const url = sanitizeUrl(lk.url || lk.display);
-                        return (
-                          <span key={i}>
-                            {lk.label ? `${lk.label}：` : ""}
-                            {url ? (
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {lk.display}
-                              </a>
-                            ) : (
-                              lk.display
-                            )}
+                  {metaItems.length > 0 &&
+                    (headerLayout === "inline" ? (
+                      <div className="rc-meta-row">
+                        {metaItems.map((item) => (
+                          <span
+                            key={item.key}
+                            className={`rc-meta-cell${
+                              onReorderMeta ? " rc-meta-cell-draggable" : ""
+                            }${dragOverMetaKey === item.key ? " rc-meta-cell-dragover" : ""}${
+                              draggingMetaKey === item.key ? " rc-meta-cell-dragging" : ""
+                            }`}
+                            {...buildDragProps(item.key)}
+                          >
+                            {renderMetaContent(item)}
                           </span>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    ) : (
+                      <div
+                        className={`rc-meta-grid ${
+                          headerLayout === "grid2" ? "rc-meta-grid-2" : "rc-meta-grid-3"
+                        }`}
+                      >
+                        {metaItems.map((item) => (
+                          <div
+                            key={item.key}
+                            className={`rc-meta-cell${
+                              onReorderMeta ? " rc-meta-cell-draggable" : ""
+                            }${dragOverMetaKey === item.key ? " rc-meta-cell-dragover" : ""}${
+                              draggingMetaKey === item.key ? " rc-meta-cell-dragging" : ""
+                            }`}
+                            {...buildDragProps(item.key)}
+                          >
+                            {renderMetaContent(item)}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                 </div>
               </div>
               {photoBoxNode}

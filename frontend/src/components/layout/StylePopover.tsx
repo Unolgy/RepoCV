@@ -1,8 +1,6 @@
-import React, { useRef, useState } from "react";
-import { Check, ImagePlus, LayoutTemplate, RotateCcw } from "lucide-react";
-import { api } from "../../api/client";
+import React from "react";
+import { Check, RotateCcw } from "lucide-react";
 import { useResumeStore } from "../../store/useResumeStore";
-import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { getTemplateMeta, LOCAL_TEMPLATES } from "../../engine/templateLoader";
 
@@ -20,45 +18,17 @@ interface StylePopoverProps {
 export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   const doc = useResumeStore((s) => s.document);
   const updateStyle = useResumeStore((s) => s.updateStyle);
-  const updateDocument = useResumeStore((s) => s.updateDocument);
-  const switchTemplate = useResumeStore((s) => s.switchTemplate);
   const toggleHeaderLanguage = useResumeStore((s) => s.toggleHeaderLanguage);
   const templates = useWorkbenchStore((s) => s.templates);
-  const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
-  const loadVault = useVaultStore((s) => s.loadVault);
-
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   if (!doc) return null;
   const tplList = templates.length > 0 ? templates : LOCAL_TEMPLATES;
   const activeMeta = getTemplateMeta(doc.style.template_id, tplList);
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setUploadError("");
-    try {
-      const res = await api.uploadPhoto(file);
-      updateDocument((draft) => {
-        draft.basics.photo_asset_id = res.asset_id;
-        draft.style.show_photo = true;
-      });
-      await loadVault();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "上传失败");
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
   return (
-    <div className="max-h-[82vh] w-[350px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl rc-scroll">
+    <div className="max-h-[82vh] w-[340px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl rc-scroll">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-900">模板与版面样式</h3>
+        <h3 className="text-sm font-semibold text-slate-900">版面样式</h3>
         <button
           type="button"
           onClick={() => updateStyle(activeMeta.default_style)}
@@ -67,50 +37,6 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           <RotateCcw className="h-3.5 w-3.5" />
           恢复默认
         </button>
-      </div>
-
-      {/* 模板快捷入口 */}
-      <div className="mb-3.5">
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-500">当前模板（共 {tplList.length} 套）</span>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              setActiveModal("template_gallery");
-            }}
-            className="inline-flex items-center gap-1 font-medium text-[#0f6eb4] hover:underline"
-          >
-            <LayoutTemplate className="h-3 w-3" />
-            全部模板 / 识图复刻
-          </button>
-        </div>
-        <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5 rc-scroll">
-          {tplList.map((tpl) => {
-            const active = tpl.id === doc.style.template_id;
-            return (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => switchTemplate(tpl.id, tpl.default_style)}
-                className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
-                  active
-                    ? "border-[#0f6eb4] bg-sky-50/70"
-                    : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-1.5 pr-2">
-                  <span
-                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: tpl.default_accent }}
-                  />
-                  <span className="truncate text-xs font-semibold text-slate-900">{tpl.name}</span>
-                </div>
-                {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#0f6eb4]" />}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* 24 色推荐皮肤 */}
@@ -303,64 +229,7 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
         />
       </div>
 
-      {/* 个人证件照 */}
-      <div className="mt-3.5 space-y-2 border-t border-slate-100 pt-3">
-        <div className="flex items-center justify-between">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={doc.style.show_photo}
-              onChange={(e) => updateStyle({ show_photo: e.target.checked })}
-              className="rounded border-slate-300 text-[#0f6eb4] focus:ring-[#0f6eb4]"
-            />
-            显示证件照
-          </label>
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <ImagePlus className="h-3.5 w-3.5" />
-            {uploading ? "处理中..." : "上传证件照"}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={handlePhotoUpload}
-          />
-        </div>
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="text-slate-600">照片形状</span>
-          <div className="flex gap-1">
-            {(
-              [
-                ["rect", "直角"],
-                ["rounded", "圆角"],
-                ["circle", "圆形"],
-              ] as const
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => updateStyle({ photo_shape: k })}
-                className={`rounded px-2 py-0.5 text-[10.5px] ${
-                  (doc.style.photo_shape || "rect") === k
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-        {uploadError && <p className="mt-1 text-[11px] text-rose-600">{uploadError}</p>}
-      </div>
-
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3.5 flex justify-end border-t border-slate-100 pt-3">
         <button
           type="button"
           onClick={onClose}

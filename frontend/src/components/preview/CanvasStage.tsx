@@ -31,6 +31,9 @@ export const CanvasStage: React.FC = () => {
   const compressVertical = useResumeStore((s) => s.compressVertical);
   const compressHorizontal = useResumeStore((s) => s.compressHorizontal);
   const applyDensityPreset = useResumeStore((s) => s.applyDensityPreset);
+  const updateStyle = useResumeStore((s) => s.updateStyle);
+  const resizeInlineImage = useResumeStore((s) => s.resizeInlineImage);
+  const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +241,10 @@ export const CanvasStage: React.FC = () => {
                         pageRef={pageIdx === 0 ? pageRef : undefined}
                         minPages={metrics.pageCount}
                         embedded
+                        canvasZoom={canvasZoom}
+                        onResizePhotoScale={(scale) => updateStyle({ photo_scale: scale })}
+                        onResizeInlineImage={resizeInlineImage}
+                        onReorderMeta={reorderBasicsMeta}
                       />
                     </div>
                   </div>

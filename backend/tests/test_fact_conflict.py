@@ -43,7 +43,7 @@ def test_conflict_detection_and_resolution_preserves_audit(client: TestClient, d
     # 预置冲突存在且包含两个候选
     conflicts = client.get("/api/v1/facts/conflicts?status=open").json()
     assert len(conflicts) >= 1
-    gpa_conflict = next(c for c in conflicts if c["canonical_key"] == "edu.hdu.gpa")
+    gpa_conflict = next(c for c in conflicts if c["canonical_key"] == "edu.harvard.gpa")
     assert len(gpa_conflict["candidates"]) == 2
 
     # 额外构造一组新冲突验证裁决事务不会静默删除未采信记录

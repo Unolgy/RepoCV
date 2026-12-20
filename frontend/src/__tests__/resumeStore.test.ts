@@ -141,4 +141,44 @@ describe("useResumeStore Undo/Redo 与模板契约", () => {
     useResumeStore.getState().applyDensityPreset("relaxed");
     expect(useResumeStore.getState().document!.style.margin_top_mm).toBe(14.0);
   });
+
+  it("支持更新与重置正文内联图片宽度且可撤销", () => {
+    const imgSrc = "/api/v1/assets/img01/file";
+    useResumeStore.getState().updateDocument((draft) => {
+      draft.modules[0].content = `示例 ![架构图](${imgSrc})`;
+    });
+
+    useResumeStore.getState().resizeInlineImage(imgSrc, 280);
+    expect(useResumeStore.getState().document!.modules[0].content).toBe(
+      `示例 ![架构图|w=280](${imgSrc})`
+    );
+
+    useResumeStore.getState().resizeInlineImage(imgSrc, 999);
+    expect(useResumeStore.getState().document!.modules[0].content).toBe(
+      `示例 ![架构图|w=620](${imgSrc})`
+    );
+
+    useResumeStore.getState().resizeInlineImage(imgSrc, null);
+    expect(useResumeStore.getState().document!.modules[0].content).toBe(
+      `示例 ![架构图](${imgSrc})`
+    );
+
+    useResumeStore.getState().undo();
+    expect(useResumeStore.getState().document!.modules[0].content).toBe(
+      `示例 ![架构图|w=620](${imgSrc})`
+    );
+  });
+
+  it("支持顶部个人信息拖拽排序、撤销与恢复默认顺序", () => {
+    useResumeStore.getState().reorderBasicsMeta("location", "phone");
+    const ordered = useResumeStore.getState().document!.basics.meta_order || [];
+    expect(ordered[0]).toBe("location");
+    expect(ordered[1]).toBe("phone");
+
+    useResumeStore.getState().resetBasicsMetaOrder();
+    expect(useResumeStore.getState().document!.basics.meta_order).toEqual([]);
+
+    useResumeStore.getState().undo();
+    expect(useResumeStore.getState().document!.basics.meta_order?.[0]).toBe("location");
+  });
 });

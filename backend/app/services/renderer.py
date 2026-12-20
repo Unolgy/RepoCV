@@ -17,6 +17,7 @@ from pathlib import Path
 
 from app.config import config
 from app.schemas.resume import (
+    ResumeBasics,
     ResumeDocument,
     ResumeEntryItem,
     ResumeModule,
@@ -100,6 +101,7 @@ def build_style_vars(style: StyleConfig) -> dict[str, str]:
         "--rc-pad-x": f"{style.margin_x_mm}mm",
         "--rc-section-gap": f"{style.section_gap_px}px",
         "--rc-entry-gap": f"{style.entry_gap_px}px",
+        "--rc-photo-scale": f"{style.photo_scale:g}",
     }
 
 
@@ -144,11 +146,19 @@ def render_inline_text(
         return token
 
     def _replace_img(match: re.Match[str]) -> str:
-        alt = match.group(1)
+        raw_alt = match.group(1)
         safe_src = _sanitize_img_src(match.group(2), asset_resolver)
         if not safe_src:
             return match.group(0)
-        return _stash(f'<img class="rc-inline-img" src="{safe_src}" alt="{alt}" />')
+        width_match = re.match(r"^(.*?)\|w=(\d{2,3})$", raw_alt)
+        if width_match:
+            clean_alt = width_match.group(1)
+            clamped = max(60, min(620, int(width_match.group(2))))
+            return _stash(
+                f'<img class="rc-inline-img" src="{safe_src}" alt="{clean_alt}" '
+                f'style="width:{clamped}px;max-height:none" />'
+            )
+        return _stash(f'<img class="rc-inline-img" src="{safe_src}" alt="{raw_alt}" />')
 
     def _replace_link(match: re.Match[str]) -> str:
         label = match.group(1)
@@ -348,43 +358,109 @@ def _render_module(
     return f'<section class="rc-section{allow_break}">{title_html}{body}</section>'
 
 
-def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_photo: bool, photo_data_uri: str | None) -> str:
-    b = doc.basics
-    extra_parts = [
-        f"{ef.label}：{ef.display}" if ef.label else ef.display
-        for ef in (b.extra_fields or [])
-        if ef.display.strip()
-    ]
-    row1 = [
-        p
-        for p in (
-            b.gender,
-            b.age,
-            b.political_status,
-            f"电话：{b.phone}" if b.phone else "",
-            f"邮箱：{b.email}" if b.email else "",
-            b.location,
-            b.status_line,
-            *extra_parts,
+def _build_ordered_basics_meta(basics: ResumeBasics) -> list[dict[str, str]]:
+    """与前端 engine/basicsMeta.ts 同构的顶部信息有序列表生成器。"""
+    candidates: list[dict[str, str]] = []
+
+    def _push(key: str, label: str, raw: str | None) -> None:
+        display = (raw or "").strip()
+        if not display:
+            return
+        candidates.append({"key": key, "label": label, "display": display, "url": ""})
+
+    _push("phone", "电话", basics.phone)
+    _push("email", "邮箱", basics.email)
+    _push("location", "城市", basics.location)
+    _push("status_line", "", basics.status_line)
+    _push("gender", "性别", basics.gender)
+    _push("age", "年龄", basics.age)
+    _push("political_status", "政治面貌", basics.political_status)
+
+    for idx, ef in enumerate(basics.extra_fields or []):
+        display = (ef.display or "").strip()
+        if not display:
+            continue
+        candidates.append(
+            {
+                "key": f"extra:{idx}",
+                "label": (ef.label or "").strip(),
+                "display": display,
+                "url": sanitize_url(ef.url) if ef.url else "",
+            }
         )
-        if p
-    ]
-    row1_html = (
-        '<div class="rc-meta-row">' + "".join(f"<span>{html.escape(part)}</span>" for part in row1) + "</div>"
-        if row1
+
+    for idx, lk in enumerate(basics.links or []):
+        display = (lk.display or "").strip()
+        if not display:
+            continue
+        candidates.append(
+            {
+                "key": f"link:{idx}",
+                "label": (lk.label or "").strip(),
+                "display": display,
+                "url": sanitize_url(lk.url or lk.display),
+            }
+        )
+
+    order = basics.meta_order or []
+    if not order:
+        return candidates
+
+    by_key = {item["key"]: item for item in candidates}
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for key in order:
+        if key in seen:
+            continue
+        found = by_key.get(key)
+        if found:
+            result.append(found)
+            seen.add(key)
+    for item in candidates:
+        if item["key"] not in seen:
+            result.append(item)
+    return result
+
+
+def _render_meta_item_inner(item: dict[str, str]) -> str:
+    label_html = (
+        f'<span class="rc-meta-cell-label">{html.escape(item["label"])}：</span>'
+        if item["label"]
         else ""
     )
-    row2_items = []
-    for lk in b.links:
-        safe_url = sanitize_url(lk.url or lk.display)
-        label = f"{html.escape(lk.label)}：" if lk.label else ""
-        if safe_url:
-            row2_items.append(
-                f'<span>{label}<a href="{safe_url}" target="_blank" rel="noreferrer">{html.escape(lk.display)}</a></span>'
+    if item["url"]:
+        value_html = (
+            f'<a href="{item["url"]}" target="_blank" rel="noreferrer">'
+            f'{html.escape(item["display"])}</a>'
+        )
+    else:
+        value_html = html.escape(item["display"])
+    return f"{label_html}{value_html}"
+
+
+def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_photo: bool, photo_data_uri: str | None) -> str:
+    b = doc.basics
+    meta_items = _build_ordered_basics_meta(b)
+    header_layout = style.header_layout or "grid3"
+
+    meta_html = ""
+    if meta_items:
+        if header_layout == "inline":
+            spans = "".join(
+                f'<span class="rc-meta-cell" data-meta-key="{html.escape(it["key"], quote=True)}">'
+                f"{_render_meta_item_inner(it)}</span>"
+                for it in meta_items
             )
+            meta_html = f'<div class="rc-meta-row">{spans}</div>'
         else:
-            row2_items.append(f"<span>{label}{html.escape(lk.display)}</span>")
-    row2_html = f'<div class="rc-meta-row">{"".join(row2_items)}</div>' if row2_items else ""
+            grid_cls = "rc-meta-grid-2" if header_layout == "grid2" else "rc-meta-grid-3"
+            cells = "".join(
+                f'<div class="rc-meta-cell" data-meta-key="{html.escape(it["key"], quote=True)}">'
+                f"{_render_meta_item_inner(it)}</div>"
+                for it in meta_items
+            )
+            meta_html = f'<div class="rc-meta-grid {grid_cls}">{cells}</div>'
+
     role_html = f'<span class="rc-role-badge">{html.escape(b.target_role)}</span>' if b.target_role else ""
     tagline_html = f'<div class="rc-tagline">{html.escape(b.tagline)}</div>' if b.tagline else ""
     photo_html = _render_photo_box(style.show_photo, supports_photo, photo_data_uri)
@@ -395,7 +471,7 @@ def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_phot
         '<div class="rc-header-main">'
         f'<div class="rc-name-row"><h1 class="rc-name">{html.escape(b.name)}</h1>{role_html}</div>'
         f"{tagline_html}"
-        f'<div class="rc-meta-lines">{row1_html}{row2_html}</div>'
+        f'<div class="rc-meta-lines">{meta_html}</div>'
         "</div>"
         f"{photo_html}"
         "</header>"
@@ -483,22 +559,10 @@ def render_resume_html(
         b = doc.basics
         photo_html = _render_photo_box(active_style.show_photo, meta.supports_photo, photo_data_uri)
         side_photo_wrap = f'<div class="rc-side-photo-wrap">{photo_html}</div>' if photo_html else ""
-        meta_items = []
-        for line in (b.gender, b.age, b.political_status, b.location, b.phone, b.email, b.status_line):
-            if line:
-                meta_items.append(f"<div>{html.escape(line)}</div>")
-        for ef in (b.extra_fields or []):
-            if ef.display.strip():
-                lbl = f"{ef.label}：" if ef.label else ""
-                meta_items.append(f"<div>{html.escape(lbl + ef.display)}</div>")
-        for lk in b.links:
-            safe_url = sanitize_url(lk.url or lk.display)
-            if safe_url:
-                meta_items.append(
-                    f'<div><a href="{safe_url}" target="_blank" rel="noreferrer">{html.escape(lk.display)}</a></div>'
-                )
-            else:
-                meta_items.append(f"<div>{html.escape(lk.display)}</div>")
+        meta_items = [
+            f"<div>{_render_meta_item_inner(it)}</div>"
+            for it in _build_ordered_basics_meta(b)
+        ]
 
         side_mods = "".join(
             _render_module(m, highlight_unconfirmed, asset_resolver)
@@ -532,6 +596,9 @@ def render_resume_html(
     font_family = active_style.font_family or "sans"
     header_style = active_style.header_style or "template"
     photo_shape = active_style.photo_shape or "rect"
+    header_layout = active_style.header_layout or "grid3"
+    header_align = active_style.header_align or "auto"
+    photo_position = active_style.photo_position or "right"
 
     return (
         "<!DOCTYPE html>\n"
@@ -545,7 +612,9 @@ def render_resume_html(
         '<body class="repocv-print-body">\n'
         f"{toolbar_html}"
         f'<div class="repocv-doc" data-template="{template_id}" data-font="{font_family}" '
-        f'data-header-style="{header_style}" data-photo-shape="{photo_shape}" style="{inline_vars}">\n'
+        f'data-header-style="{header_style}" data-photo-shape="{photo_shape}" '
+        f'data-header-layout="{header_layout}" data-header-align="{header_align}" '
+        f'data-photo-position="{photo_position}" style="{inline_vars}">\n'
         f'<div class="rc-page"{editable_attr}>\n'
         f"{page_inner}\n"
         "</div>\n"

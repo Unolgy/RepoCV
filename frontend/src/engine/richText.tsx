@@ -17,10 +17,113 @@ export function sanitizeImageSrc(src: string): string {
   return "";
 }
 
+export interface RichRenderOptions {
+  canvasZoom?: number;
+  onResizeInlineImage?: (src: string, widthPx: number | null) => void;
+}
+
+const IMG_WIDTH_MIN = 60;
+const IMG_WIDTH_MAX = 620;
+
+export function parseImageAltWidth(rawAlt: string): { alt: string; widthPx?: number } {
+  const m = /^(.*?)\|w=(\d{2,3})$/.exec(rawAlt || "");
+  if (!m) return { alt: rawAlt || "" };
+  const clamped = Math.max(IMG_WIDTH_MIN, Math.min(IMG_WIDTH_MAX, parseInt(m[2], 10)));
+  return { alt: m[1], widthPx: clamped };
+}
+
+interface ResizableInlineImageProps {
+  src: string;
+  alt: string;
+  widthPx?: number;
+  canvasZoom?: number;
+  onResize?: (src: string, widthPx: number | null) => void;
+}
+
+const ResizableInlineImage: React.FC<ResizableInlineImageProps> = ({
+  src,
+  alt,
+  widthPx,
+  canvasZoom = 1,
+  onResize,
+}) => {
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
+  const [draftWidth, setDraftWidth] = React.useState<number | null>(null);
+  const effectiveWidth = draftWidth ?? widthPx;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onResize) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const zoom = canvasZoom > 0 ? canvasZoom : 1;
+    const rectW = imgRef.current?.getBoundingClientRect().width;
+    const startWidth =
+      widthPx ??
+      (rectW && rectW > 0 ? Math.round(rectW / zoom) : 220);
+    let latestWidth = Math.max(IMG_WIDTH_MIN, Math.min(IMG_WIDTH_MAX, Math.round(startWidth)));
+    setDraftWidth(latestWidth);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      latestWidth = Math.max(
+        IMG_WIDTH_MIN,
+        Math.min(IMG_WIDTH_MAX, Math.round(startWidth + dx))
+      );
+      setDraftWidth(latestWidth);
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDraftWidth(null);
+      if (latestWidth !== widthPx) {
+        onResize(src, latestWidth);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <span
+      className={`rc-inline-img-wrap${draftWidth !== null ? " rc-resizing" : ""}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <img
+        ref={imgRef}
+        className="rc-inline-img"
+        src={src}
+        alt={alt}
+        draggable={false}
+        style={effectiveWidth ? { width: `${effectiveWidth}px`, maxHeight: "none" } : undefined}
+      />
+      {onResize && (
+        <div
+          className="rc-resize-handle rc-no-print"
+          data-resize-role="inline-image"
+          title="拖拽调整图片宽度（双击恢复自适应）"
+          onPointerDown={handlePointerDown}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onResize(src, null);
+          }}
+        />
+      )}
+      {draftWidth !== null && (
+        <span className="rc-resize-badge rc-no-print">{draftWidth}px</span>
+      )}
+    </span>
+  );
+};
+
 /** 移除受支持的富文本标记，保留纯文本内容（供格式条「清除格式」使用）。 */
 export function stripRichFormatting(text: string): string {
   return (text || "")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, rawAlt: string) => parseImageAltWidth(rawAlt).alt)
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/<\/?(?:u|sup|sub|span)(?:\s+[^>]*)?>/gi, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -58,7 +161,12 @@ interface TokenMatch {
  * <span style="color:#RRGGBB">颜色</span>、<span style="font-size:Xpt">字号</span>、
  * [文字](url)、![说明](src) 以及 【待确认】 高亮。
  */
-export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): React.ReactNode[] {
+export function renderRichInline(
+  text: string,
+  keyPrefix = "rt",
+  depth = 0,
+  options?: RichRenderOptions
+): React.ReactNode[] {
   const input = text || "";
   if (!input) return [];
   if (depth > 4) return renderUnconfirmed(input, keyPrefix);
@@ -78,15 +186,25 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
       }
     };
 
-    // 1. 内联图片 ![alt](src)
+    // 1. 内联图片 ![alt](src) 或 ![alt|w=240](src)
     const imgM = /!\[([^\]]*)\]\(([^)\s]+)\)/.exec(rest);
     if (imgM) {
       const safeSrc = sanitizeImageSrc(imgM[2]);
       if (safeSrc) {
+        const { alt, widthPx } = parseImageAltWidth(imgM[1]);
         consider({
           index: imgM.index,
           length: imgM[0].length,
-          render: (key) => <img key={key} className="rc-inline-img" src={safeSrc} alt={imgM[1]} />,
+          render: (key) => (
+            <ResizableInlineImage
+              key={key}
+              src={safeSrc}
+              alt={alt}
+              widthPx={widthPx}
+              canvasZoom={options?.canvasZoom}
+              onResize={options?.onResizeInlineImage}
+            />
+          ),
         });
       }
     }
@@ -107,7 +225,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
             >
-              {renderRichInline(linkM[1], `${key}_a`, depth + 1)}
+              {renderRichInline(linkM[1], `${key}_a`, depth + 1, options)}
             </a>
           ) : (
             <React.Fragment key={key}>{linkM[1]}</React.Fragment>
@@ -123,7 +241,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         length: colorM[0].length,
         render: (key) => (
           <span key={key} style={{ color: colorM[1] }}>
-            {renderRichInline(colorM[2], `${key}_c`, depth + 1)}
+            {renderRichInline(colorM[2], `${key}_c`, depth + 1, options)}
           </span>
         ),
       });
@@ -138,7 +256,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         length: sizeM[0].length,
         render: (key) => (
           <span key={key} style={{ fontSize: `${pt}pt` }}>
-            {renderRichInline(sizeM[2], `${key}_s`, depth + 1)}
+            {renderRichInline(sizeM[2], `${key}_s`, depth + 1, options)}
           </span>
         ),
       });
@@ -151,7 +269,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         index: uM.index,
         length: uM[0].length,
         render: (key) => (
-          <u key={key}>{renderRichInline(uM[1], `${key}_u`, depth + 1)}</u>
+          <u key={key}>{renderRichInline(uM[1], `${key}_u`, depth + 1, options)}</u>
         ),
       });
     }
@@ -163,7 +281,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         index: supM.index,
         length: supM[0].length,
         render: (key) => (
-          <sup key={key}>{renderRichInline(supM[1], `${key}_sup`, depth + 1)}</sup>
+          <sup key={key}>{renderRichInline(supM[1], `${key}_sup`, depth + 1, options)}</sup>
         ),
       });
     }
@@ -175,7 +293,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         index: subM.index,
         length: subM[0].length,
         render: (key) => (
-          <sub key={key}>{renderRichInline(subM[1], `${key}_sub`, depth + 1)}</sub>
+          <sub key={key}>{renderRichInline(subM[1], `${key}_sub`, depth + 1, options)}</sub>
         ),
       });
     }
@@ -187,7 +305,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         index: boldM.index,
         length: boldM[0].length,
         render: (key) => (
-          <strong key={key}>{renderRichInline(boldM[1], `${key}_b`, depth + 1)}</strong>
+          <strong key={key}>{renderRichInline(boldM[1], `${key}_b`, depth + 1, options)}</strong>
         ),
       });
     }
@@ -199,7 +317,7 @@ export function renderRichInline(text: string, keyPrefix = "rt", depth = 0): Rea
         index: italicM.index,
         length: italicM[0].length,
         render: (key) => (
-          <em key={key}>{renderRichInline(italicM[1], `${key}_i`, depth + 1)}</em>
+          <em key={key}>{renderRichInline(italicM[1], `${key}_i`, depth + 1, options)}</em>
         ),
       });
     }

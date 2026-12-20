@@ -68,6 +68,7 @@ export function buildStyleVars(style: StyleConfig): CSSProperties {
     "--rc-pad-x": `${style.margin_x_mm}mm`,
     "--rc-section-gap": `${style.section_gap_px}px`,
     "--rc-entry-gap": `${style.entry_gap_px}px`,
+    "--rc-photo-scale": String(style.photo_scale ?? 1),
   } as CSSProperties;
 }
 

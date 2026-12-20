@@ -33,8 +33,6 @@
 }
 
 .repocv-doc[data-template="modern-sidebar"] .rc-photo-box {
-  width: 24mm;
-  height: 33.6mm;
   border-color: rgba(255, 255, 255, 0.35);
   background: rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.72);

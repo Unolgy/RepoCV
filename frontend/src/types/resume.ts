@@ -30,6 +30,9 @@ export type BulletsStyle = "disc" | "decimal" | "none";
 export type FontFamilyStyle = "sans" | "serif" | "kaiti" | "mono_accent";
 export type HeaderStyle = "template" | "bar" | "left_bar" | "underline" | "pill";
 export type PhotoShape = "rect" | "rounded" | "circle";
+export type HeaderLayout = "grid3" | "grid2" | "inline";
+export type HeaderAlign = "auto" | "left" | "center" | "right";
+export type PhotoPosition = "right" | "left";
 
 export interface ResumeLink {
   label: string;
@@ -50,6 +53,7 @@ export interface ResumeBasics {
   tagline?: string;
   extra_fields?: ResumeLink[];
   links: ResumeLink[];
+  meta_order?: string[];
   photo_asset_id: string | null;
   fact_refs: string[];
 }
@@ -111,6 +115,10 @@ export interface StyleConfig {
   font_family?: FontFamilyStyle;
   header_style?: HeaderStyle;
   photo_shape?: PhotoShape;
+  photo_scale?: number;
+  header_layout?: HeaderLayout;
+  header_align?: HeaderAlign;
+  photo_position?: PhotoPosition;
 }
 
 export interface ResumeDocument {

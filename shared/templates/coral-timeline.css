@@ -53,9 +53,10 @@
   gap: 3px 6px;
 }
 
-.repocv-doc[data-template="coral-timeline"] .rc-meta-row > span {
+.repocv-doc[data-template="coral-timeline"] .rc-meta-row > span,
+.repocv-doc[data-template="coral-timeline"] .rc-meta-grid .rc-meta-cell {
   background: #f1f5f9;
-  padding: 1px 6px;
+  padding: 1.5px 6px;
   border-radius: 2px;
 }
 

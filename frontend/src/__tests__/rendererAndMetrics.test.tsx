@@ -35,9 +35,9 @@ const mockDoc: ResumeDocument = {
           subtitle: "",
           role: "",
           date_range: "2022.09 - 2026.06",
-          school: "杭州电子科技大学",
-          tags: ["211"],
-          major: "计算机科学与技术",
+          school: "哈佛大学",
+          tags: [],
+          major: "26 计算机科学技术",
           degree: "本科",
           detail: "GPA 3.78/4.0",
           category: "",
@@ -204,5 +204,74 @@ describe("SSOT ResumeRenderer 与分页测算", () => {
     expect(container.querySelector(".rc-bullets-decimal")).toBeTruthy();
     expect(container.textContent).toContain("开源社团");
     expect(container.textContent).not.toContain("已隐藏社团");
+  });
+
+  it("支持个人照片缩放变量与内联配图宽度解析及拖拽手柄", () => {
+    const withPhotoAndImg: ResumeDocument = {
+      ...mockDoc,
+      style: {
+        ...mockDoc.style,
+        show_photo: true,
+        photo_scale: 1.25,
+      },
+      modules: [
+        {
+          ...mockDoc.modules[0],
+          items: [
+            {
+              ...mockDoc.modules[0].items[0],
+              detail: "GPA 3.69 ![架构图|w=260](/api/v1/assets/demo/file)",
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
+      <ResumeRenderer
+        doc={withPhotoAndImg}
+        onResizePhotoScale={() => {}}
+        onResizeInlineImage={() => {}}
+      />
+    );
+    const root = container.querySelector(".repocv-doc") as HTMLElement | null;
+    expect(root?.style.getPropertyValue("--rc-photo-scale")).toBe("1.25");
+    expect(container.querySelector('[data-resize-role="photo"]')).toBeTruthy();
+
+    const img = container.querySelector(".rc-inline-img") as HTMLImageElement | null;
+    expect(img).toBeTruthy();
+    expect(img?.getAttribute("alt")).toBe("架构图");
+    expect(img?.style.width).toBe("260px");
+    expect(container.querySelector('[data-resize-role="inline-image"]')).toBeTruthy();
+    expect(stripRichFormatting("![架构图|w=260](/api/v1/assets/demo/file)")).toBe("架构图");
+  });
+
+  it("支持顶部个人信息网格对齐、方向与自定义顺序渲染", () => {
+    const customHeader: ResumeDocument = {
+      ...mockDoc,
+      basics: {
+        ...mockDoc.basics,
+        gender: "男",
+        meta_order: ["location", "gender", "phone", "email"],
+      },
+      style: {
+        ...mockDoc.style,
+        show_photo: true,
+        header_layout: "grid2",
+        header_align: "center",
+        photo_position: "left",
+      },
+    };
+    const { container } = render(
+      <ResumeRenderer doc={customHeader} onReorderMeta={() => {}} />
+    );
+    const root = container.querySelector(".repocv-doc");
+    expect(root?.getAttribute("data-header-layout")).toBe("grid2");
+    expect(root?.getAttribute("data-header-align")).toBe("center");
+    expect(root?.getAttribute("data-photo-position")).toBe("left");
+    expect(container.querySelector(".rc-meta-grid-2")).toBeTruthy();
+    const keys = Array.from(container.querySelectorAll("[data-meta-key]")).map((el) =>
+      el.getAttribute("data-meta-key")
+    );
+    expect(keys.slice(0, 4)).toEqual(["location", "gender", "phone", "email"]);
   });
 });
