@@ -86,6 +86,12 @@ class BatchVerifyRequest(BaseModel):
     verification_status: VerificationStatus
 
 
+class BatchDeleteRequest(BaseModel):
+    """批量删除事实卡片请求。"""
+
+    fact_ids: list[str] = Field(min_length=1)
+
+
 class ConflictCandidateView(BaseModel):
     """冲突合并弹窗中的单个候选事实视图。"""
 

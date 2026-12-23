@@ -10,6 +10,7 @@ import {
   FileJson,
   FileUp,
   FolderGit2,
+  FolderKanban,
   FolderOpen,
   GitCompareArrows,
   History,
@@ -262,6 +263,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
                   type="button"
                   onClick={() => {
                     setVersionMenuOpen(false);
+                    setActiveModal("my_resumes");
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                >
+                  <FolderKanban className="h-3.5 w-3.5 text-[#0f6eb4]" />
+                  打开我的简历库（{versions.length}）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVersionMenuOpen(false);
                     setActiveModal("fork");
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#0f6eb4] hover:bg-sky-50"
@@ -285,8 +297,29 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           )}
         </div>
 
-        {/* 保存状态 */}
-        <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-slate-400 xl:inline-flex">
+        <button
+          type="button"
+          data-testid="open-my-resumes"
+          onClick={() => setActiveModal("my_resumes")}
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0f6eb4]/50 hover:bg-sky-50 hover:text-[#0f6eb4]"
+          title="查看、管理、复制或粘贴保存的所有简历"
+        >
+          <FolderKanban className="h-3.5 w-3.5 text-[#0f6eb4]" />
+          <span className="hidden sm:inline">我的简历</span>
+          <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600 tabular-nums">
+            {versions.length}
+          </span>
+        </button>
+
+        {/* 保存状态（点击立即保存） */}
+        <button
+          type="button"
+          onClick={() => {
+            void flushSave().then(() => flashNotice("已保存到本地简历库"));
+          }}
+          title="点击立即保存到本地简历库"
+          className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-100 hover:text-slate-700 xl:inline-flex"
+        >
           {saveStatus === "saving" && "保存中..."}
           {saveStatus === "saved" && (
             <>
@@ -300,7 +333,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
               {notice}
             </span>
           )}
-        </span>
+        </button>
       </div>
 
       {/* 右侧紧凑分组操作栏（适配 1440px 与 1280px 无裁切） */}

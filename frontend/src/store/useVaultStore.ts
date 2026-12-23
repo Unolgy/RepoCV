@@ -25,6 +25,7 @@ export interface VaultState {
   createFact: (payload: FactItemCreate) => Promise<FactItem>;
   setFactStatus: (id: string, status: VerificationStatus) => Promise<void>;
   deleteFact: (id: string) => Promise<void>;
+  batchDeleteFacts: (ids: string[]) => Promise<number>;
   resolveConflict: (conflictId: string, resolvedFactId: string) => Promise<void>;
 }
 
@@ -74,7 +75,18 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   deleteFact: async (id) => {
     await api.deleteFact(id);
     const nextFacts = get().facts.filter((f) => f.id !== id);
-    set({ facts: nextFacts, factsById: indexFacts(nextFacts) });
+    const conflicts = await api.listConflicts("open").catch(() => get().conflicts);
+    set({ facts: nextFacts, factsById: indexFacts(nextFacts), conflicts });
+  },
+
+  batchDeleteFacts: async (ids) => {
+    if (!ids.length) return 0;
+    const res = await api.batchDeleteFacts(ids);
+    const idSet = new Set(ids);
+    const nextFacts = get().facts.filter((f) => !idSet.has(f.id));
+    const conflicts = await api.listConflicts("open").catch(() => get().conflicts);
+    set({ facts: nextFacts, factsById: indexFacts(nextFacts), conflicts });
+    return res.deleted;
   },
 
   resolveConflict: async (conflictId, resolvedFactId) => {

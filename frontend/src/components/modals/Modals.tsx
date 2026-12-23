@@ -31,6 +31,7 @@ import { MarkdownGuideModal } from "./MarkdownGuideModal";
 import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { VersionDiffModal } from "./VersionDiffModal";
 import { ResumeImportModal } from "./ResumeImportModal";
+import { MyResumesModal } from "./MyResumesModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -1059,5 +1060,6 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "template_gallery") return <TemplateGalleryModal onClose={close} />;
   if (activeModal === "version_diff") return <VersionDiffModal onClose={close} />;
   if (activeModal === "resume_import") return <ResumeImportModal onClose={close} />;
+  if (activeModal === "my_resumes") return <MyResumesModal onClose={close} />;
   return null;
 };

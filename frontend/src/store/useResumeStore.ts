@@ -122,6 +122,14 @@ export interface ResumeState {
 
   loadInitial: () => Promise<void>;
   selectVersion: (id: string) => Promise<void>;
+  createBlankResume: (opts: {
+    title: string;
+    targetRole?: string;
+    targetPages?: number;
+    templateId?: TemplateId;
+  }) => Promise<ResumeVersion>;
+  duplicateVersion: (sourceId: string, newTitle?: string) => Promise<ResumeVersion>;
+  renameVersionById: (id: string, title: string) => Promise<void>;
   forkVersion: (title: string, targetRole?: string, targetPages?: number) => Promise<void>;
   deleteVersion: (id: string) => Promise<void>;
   renameActiveVersion: (title: string) => Promise<void>;
@@ -207,8 +215,15 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         const versions = await api.listResumes();
         set({ versions });
         if (versions.length > 0) {
-          // 默认优先打开一页版（非母版）以呈现清爽单页效果
-          const preferred = versions.find((v) => !v.is_master) || versions[0];
+          let lastId = "";
+          try {
+            lastId = window.localStorage.getItem("repocv_last_resume_id") || "";
+          } catch {
+            lastId = "";
+          }
+          const remembered = lastId ? versions.find((v) => v.id === lastId) : undefined;
+          // 优先恢复上次打开的简历；否则默认打开一页版（非母版）
+          const preferred = remembered || versions.find((v) => !v.is_master) || versions[0];
           await get().selectVersion(preferred.id);
         }
       } finally {
@@ -222,6 +237,11 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         await get().flushSave();
       }
       const ver = await api.getResume(id);
+      try {
+        window.localStorage.setItem("repocv_last_resume_id", id);
+      } catch {
+        // ignore storage errors
+      }
       set({
         activeVersion: ver,
         document: cloneDoc(ver.document_json),
@@ -231,6 +251,45 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         saveError: "",
       });
       await Promise.all([get().refreshLint(), get().loadSnapshots()]);
+    },
+
+    createBlankResume: async ({ title, targetRole, targetPages = 1, templateId }) => {
+      await get().flushSave();
+      const created = await api.createResume({
+        title: title.trim() || "未命名简历",
+        target_role: targetRole?.trim() || "",
+        target_pages: targetPages,
+        template_id: templateId,
+      });
+      const versions = await api.listResumes();
+      set({ versions });
+      await get().selectVersion(created.id);
+      return created;
+    },
+
+    duplicateVersion: async (sourceId, newTitle) => {
+      await get().flushSave();
+      const src = get().versions.find((v) => v.id === sourceId);
+      const copyTitle = newTitle?.trim() || `${src?.title || "简历"}（副本）`;
+      const created = await api.forkResume(sourceId, {
+        title: copyTitle,
+        target_role: src?.target_role,
+        target_pages: src?.target_pages,
+      });
+      const versions = await api.listResumes();
+      set({ versions });
+      return created;
+    },
+
+    renameVersionById: async (id, title) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const updated = await api.updateResume(id, { title: clean });
+      const versions = await api.listResumes();
+      set((state) => ({
+        versions,
+        activeVersion: state.activeVersion?.id === id ? updated : state.activeVersion,
+      }));
     },
 
     forkVersion: async (title, targetRole, targetPages) => {

@@ -352,6 +352,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ fact_ids, verification_status }),
     }),
+  batchDeleteFacts: (fact_ids: string[]) =>
+    requestJson<{ deleted: number }>("/api/v1/facts/batch-delete", {
+      method: "POST",
+      body: JSON.stringify({ fact_ids }),
+    }),
   listConflicts: (status: "open" | "resolved" | "all" = "open") =>
     requestJson<FactConflict[]>(`/api/v1/facts/conflicts?status=${status}`),
   resolveConflict: (conflictId: string, resolvedFactId: string) =>

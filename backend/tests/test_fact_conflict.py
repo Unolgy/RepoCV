@@ -90,3 +90,59 @@ def test_conflict_detection_and_resolution_preserves_audit(client: TestClient, d
     by_id = {f["id"]: f for f in winner}
     assert by_id["fact_tmp_c1"]["verification_status"] == "verified"
     assert by_id["fact_tmp_c2"]["verification_status"] == "ignored"
+
+
+def test_delete_fact_cleans_orphan_conflict_and_batch_delete(client: TestClient, db_session) -> None:
+    f1 = FactItem(
+        id="fact_del_1",
+        fact_type="metric",
+        canonical_key="metric.del_test",
+        title="待删资料 1",
+        content_json={"value": "100"},
+        source_type="manual",
+        verification_status="pending",
+    )
+    f2 = FactItem(
+        id="fact_del_2",
+        fact_type="metric",
+        canonical_key="metric.del_test",
+        title="待删资料 2",
+        content_json={"value": "200"},
+        source_type="manual",
+        verification_status="pending",
+    )
+    f3 = FactItem(
+        id="fact_del_3",
+        fact_type="project",
+        canonical_key="proj.del_test",
+        title="批量待删资料 3",
+        source_type="manual",
+        verification_status="pending",
+    )
+    db_session.add_all([f1, f2, f3])
+    db_session.flush()
+    conflict = detect_or_record_conflict(
+        db_session,
+        canonical_key="metric.del_test",
+        field_name="value",
+        facts=[f1, f2],
+    )
+    db_session.commit()
+    assert conflict is not None
+
+    # 删除其中一个候选后，剩余候选不足 2 条，冲突应自动清理
+    del_resp = client.delete("/api/v1/facts/fact_del_1")
+    assert del_resp.status_code == 204
+    open_ids = [c["id"] for c in client.get("/api/v1/facts/conflicts?status=all").json()]
+    assert conflict.id not in open_ids
+
+    # 批量删除剩余 2 条
+    batch_resp = client.post(
+        "/api/v1/facts/batch-delete",
+        json={"fact_ids": ["fact_del_2", "fact_del_3"]},
+    )
+    assert batch_resp.status_code == 200
+    assert batch_resp.json()["deleted"] == 2
+    remaining_ids = {f["id"] for f in client.get("/api/v1/facts").json()}
+    assert "fact_del_2" not in remaining_ids
+    assert "fact_del_3" not in remaining_ids

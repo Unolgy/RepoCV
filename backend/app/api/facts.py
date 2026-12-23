@@ -17,6 +17,7 @@ from app.config import config
 from app.db.models import FactConflict, FactItem, IngestedAsset
 from app.db.session import get_db
 from app.schemas.fact import (
+    BatchDeleteRequest,
     BatchVerifyRequest,
     ConflictResolveRequest,
     FactConflictRead,
@@ -103,12 +104,35 @@ def update_fact(
     return FactItemRead.model_validate(item)
 
 
+def _cleanup_conflicts_for_deleted_facts(db: Session, deleted_ids: set[str]) -> None:
+    """删除事实时同步清理关联冲突记录：剩余候选不足 2 条则删除冲突，否则更新候选集。"""
+    if not deleted_ids:
+        return
+    for conflict in db.query(FactConflict).all():
+        raw_ids = list(conflict.candidate_fact_ids_json or [])
+        remaining = [fid for fid in raw_ids if fid not in deleted_ids]
+        if len(remaining) == len(raw_ids):
+            continue
+        if len(remaining) < 2:
+            db.delete(conflict)
+            continue
+        conflict.candidate_fact_ids_json = remaining
+        conflict.diff_summary_json = [
+            d for d in (conflict.diff_summary_json or []) if d.get("fact_id") not in deleted_ids
+        ]
+        if conflict.resolved_fact_id in deleted_ids:
+            conflict.resolved_fact_id = None
+            conflict.status = "open"
+            conflict.resolved_at = None
+
+
 @router.delete("/facts/{fact_id}", status_code=204)
 def delete_fact(fact_id: str, db: Session = Depends(get_db)) -> None:
-    """删除指定事实卡片。"""
+    """删除指定事实卡片并同步清理关联冲突记录。"""
     item = db.get(FactItem, fact_id)
     if not item:
         raise HTTPException(status_code=404, detail="事实卡片不存在")
+    _cleanup_conflicts_for_deleted_facts(db, {fact_id})
     db.delete(item)
     db.commit()
 
@@ -121,6 +145,19 @@ def batch_verify_facts(payload: BatchVerifyRequest, db: Session = Depends(get_db
         row.verification_status = payload.verification_status
     db.commit()
     return {"updated": len(rows)}
+
+
+@router.post("/facts/batch-delete")
+def batch_delete_facts(payload: BatchDeleteRequest, db: Session = Depends(get_db)) -> dict[str, int]:
+    """批量删除指定事实卡片并同步清理关联冲突记录。"""
+    rows = db.query(FactItem).filter(FactItem.id.in_(payload.fact_ids)).all()
+    deleted_ids = {row.id for row in rows}
+    if deleted_ids:
+        _cleanup_conflicts_for_deleted_facts(db, deleted_ids)
+        for row in rows:
+            db.delete(row)
+        db.commit()
+    return {"deleted": len(deleted_ids)}
 
 
 @router.get("/facts/conflicts", response_model=list[FactConflictRead])

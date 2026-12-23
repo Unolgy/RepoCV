@@ -63,7 +63,8 @@ export interface WorkbenchState {
     | "version_diff"
     | "resume_import"
     | "applications"
-    | "mock_interview";
+    | "mock_interview"
+    | "my_resumes";
   mockInterviewPreset: { company?: string; targetRole?: string; jdText?: string } | null;
 
   setTemplates: (templates: TemplateMeta[]) => void;
