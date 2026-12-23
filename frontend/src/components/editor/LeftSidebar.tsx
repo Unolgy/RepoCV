@@ -96,10 +96,15 @@ function wrapSelectionBold(
 export const LeftSidebar: React.FC = () => {
   const leftTab = useWorkbenchStore((s) => s.leftTab);
   const setLeftTab = useWorkbenchStore((s) => s.setLeftTab);
+  const leftWidth = useWorkbenchStore((s) => s.leftWidth);
   const conflictsCount = useVaultStore((s) => s.conflicts.length);
 
   return (
-    <aside className="flex h-full w-[420px] shrink-0 flex-col border-r border-slate-200 bg-white">
+    <aside
+      className="flex h-full shrink-0 flex-col border-r border-slate-200 bg-white"
+      style={{ width: `${leftWidth}px` }}
+      data-testid="left-sidebar"
+    >
       {/* 双标签切换 */}
       <div className="flex h-10 shrink-0 border-b border-slate-200 bg-slate-50/60 px-2 pt-1">
         <button

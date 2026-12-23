@@ -103,6 +103,34 @@ _KNOWN_TERMS: tuple[str, ...] = (
     "多模态",
     "模型部署",
     "推理加速",
+    "ClickHouse",
+    "Playwright",
+    "数据分析",
+    "数据仓库",
+    "SQL优化",
+    "BI",
+    "Tableau",
+    "PowerBI",
+    "A/B 测试",
+    "产品设计",
+    "需求分析",
+    "PRD",
+    "用户增长",
+    "转化率",
+    "漏斗分析",
+    "指标体系",
+    "嵌入式",
+    "RTOS",
+    "FreeRTOS",
+    "STM32",
+    "ROS2",
+    "自动化测试",
+    "性能压测",
+    "接口测试",
+    "Figma",
+    "UI/UX",
+    "交互设计",
+    "设计系统",
 )
 
 _STOP_EN = {
@@ -143,6 +171,15 @@ def extract_jd_keywords(jd_text: str, limit: int = 24) -> list[str]:
             continue
         counts[t_low] += 1
         display_map[t_low] = tok
+
+    # 额外捕获中文岗位能力短语（如“熟悉需求拆解”“精通用户运营”）
+    for m in re.finditer(r"(?:熟悉|精通|掌握|具备|擅长)([\u4e00-\u9fa5]{2,6})(?:经验|能力|体系|技能|架构|设计|开发)?", text):
+        phrase = m.group(1).strip()
+        if phrase in ("常见", "相关", "基本", "良好", "一定", "扎实", "深入", "主流"):
+            continue
+        if phrase not in display_map:
+            counts[phrase] += 1
+            display_map[phrase] = phrase
 
     ordered = [display_map[k] for k, _ in counts.most_common(limit)]
     return ordered

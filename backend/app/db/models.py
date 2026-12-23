@@ -205,3 +205,60 @@ class AppSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+
+class JobApplication(Base):
+    """求职投递追踪看板记录（关联简历版本、JD 匹配分与面试阶段）。"""
+
+    __tablename__ = "job_applications"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    company: Mapped[str] = mapped_column(String(160), nullable=False)
+    role: Mapped[str] = mapped_column(String(160), nullable=False)
+    city: Mapped[str] = mapped_column(String(80), default="")
+    salary_range: Mapped[str] = mapped_column(String(80), default="")
+    job_url: Mapped[str] = mapped_column(String(500), default="")
+    jd_text: Mapped[str] = mapped_column(Text, default="")
+    resume_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("resume_versions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    resume_title_snapshot: Mapped[str] = mapped_column(String(160), default="")
+    match_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="applied", index=True)
+    next_interview_at: Mapped[str] = mapped_column(String(64), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class MockInterviewSession(Base):
+    """AI 互动模拟面试会话记录（多轮追问、三维度评分与综合报告）。"""
+
+    __tablename__ = "mock_interview_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    resume_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("resume_versions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    company: Mapped[str] = mapped_column(String(160), default="")
+    target_role: Mapped[str] = mapped_column(String(160), default="")
+    jd_text: Mapped[str] = mapped_column(Text, default="")
+    difficulty: Mapped[str] = mapped_column(String(24), default="normal")
+    status: Mapped[str] = mapped_column(String(24), default="in_progress", index=True)
+    current_round: Mapped[int] = mapped_column(Integer, default=1)
+    max_rounds: Mapped[int] = mapped_column(Integer, default=4)
+    messages_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    report_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.db.models import CareerArtifact, ResumeVersion
+from app.db.models import CareerArtifact, MockInterviewSession, ResumeVersion
 from app.db.session import get_db
 from app.schemas.career import (
     CareerArtifactRead,
@@ -15,6 +15,9 @@ from app.schemas.career import (
     InterviewPrepResponse,
     JdMatchReport,
     JdMatchRequest,
+    MockInterviewAnswerRequest,
+    MockInterviewSessionRead,
+    MockInterviewStartRequest,
     TailorResumeRequest,
     TailorResumeResponse,
 )
@@ -23,6 +26,13 @@ from app.services.career_service import (
     generate_hr_opener,
     generate_interview_prep,
     tailor_resume_for_jd,
+)
+from app.services.mock_interview_service import (
+    finish_mock_interview,
+    get_mock_interview,
+    list_mock_interviews,
+    start_mock_interview,
+    submit_mock_answer,
 )
 
 router = APIRouter(prefix="/api/v1/career", tags=["career"])
@@ -96,3 +106,83 @@ def list_career_artifacts(
         .all()
     )
     return [CareerArtifactRead.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/resumes/{resume_id}/mock-interview/start",
+    response_model=MockInterviewSessionRead,
+    status_code=201,
+)
+def start_mock_interview_endpoint(
+    resume_id: str,
+    payload: MockInterviewStartRequest,
+    db: Session = Depends(get_db),
+) -> MockInterviewSessionRead:
+    """发起多轮 AI 互动模拟面试（基于简历内容、仓库证据与可选 JD）。"""
+    row = db.get(ResumeVersion, resume_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="简历版本不存在")
+    return start_mock_interview(db, row, payload)
+
+
+@router.get("/mock-interview", response_model=list[MockInterviewSessionRead])
+def list_mock_interviews_endpoint(
+    resume_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[MockInterviewSessionRead]:
+    """查询历史模拟面试会话列表。"""
+    return list_mock_interviews(db, resume_id=resume_id)
+
+
+@router.get("/mock-interview/{session_id}", response_model=MockInterviewSessionRead)
+def get_mock_interview_endpoint(
+    session_id: str,
+    db: Session = Depends(get_db),
+) -> MockInterviewSessionRead:
+    """获取单场模拟面试详情。"""
+    res = get_mock_interview(db, session_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="模拟面试会话不存在")
+    return res
+
+
+@router.post("/mock-interview/{session_id}/answer", response_model=MockInterviewSessionRead)
+def answer_mock_interview_endpoint(
+    session_id: str,
+    payload: MockInterviewAnswerRequest,
+    db: Session = Depends(get_db),
+) -> MockInterviewSessionRead:
+    """提交当前轮回答并返回三维度评分与下一轮追问/终局报告。"""
+    row = db.get(MockInterviewSession, session_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="模拟面试会话不存在")
+    try:
+        return submit_mock_answer(db, row, payload.answer)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/mock-interview/{session_id}/finish", response_model=MockInterviewSessionRead)
+def finish_mock_interview_endpoint(
+    session_id: str,
+    db: Session = Depends(get_db),
+) -> MockInterviewSessionRead:
+    """提前结束模拟面试并生成综合复盘报告。"""
+    row = db.get(MockInterviewSession, session_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="模拟面试会话不存在")
+    return finish_mock_interview(db, row)
+
+
+@router.delete("/mock-interview/{session_id}")
+def delete_mock_interview_endpoint(
+    session_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """删除模拟面试会话记录。"""
+    row = db.get(MockInterviewSession, session_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="模拟面试会话不存在")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": session_id}

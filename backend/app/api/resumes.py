@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.models import FactItem, ResumeSnapshot, ResumeVersion
@@ -27,6 +30,8 @@ from app.schemas.resume import (
 )
 from app.services.anti_slop_guard import enrich_document_diagnostics, lint_document
 from app.services.renderer import get_template_meta
+from app.services.resume_importer import parse_resume_file
+from app.services.resume_translator import translate_resume_document
 from app.services.smart_one_page import build_smart_one_page_plan
 
 router = APIRouter(prefix="/api/v1/resumes", tags=["resumes"])
@@ -258,6 +263,31 @@ def create_snapshot(
     return ResumeSnapshotRead.model_validate(snap)
 
 
+@router.get("/{resume_id}/snapshots/{snapshot_id}")
+def get_snapshot_detail(
+    resume_id: str,
+    snapshot_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """获取单条历史快照的完整内容（供版本对比与预览）。"""
+    snap = (
+        db.query(ResumeSnapshot)
+        .filter(ResumeSnapshot.id == snapshot_id, ResumeSnapshot.resume_id == resume_id)
+        .first()
+    )
+    if not snap:
+        raise HTTPException(status_code=404, detail="历史快照不存在")
+    return {
+        "id": snap.id,
+        "resume_id": snap.resume_id,
+        "label": snap.label,
+        "template_id": snap.template_id,
+        "style_config_json": snap.style_config_json,
+        "document_json": snap.document_json,
+        "created_at": snap.created_at.isoformat() if snap.created_at else "",
+    }
+
+
 @router.post("/{resume_id}/snapshots/{snapshot_id}/restore", response_model=ResumeVersionRead)
 def restore_snapshot(
     resume_id: str,
@@ -351,6 +381,129 @@ def import_resume_json(payload: ResumeImportPayload, db: Session = Depends(get_d
     db.commit()
     db.refresh(row)
     return _to_read_model(row)
+
+
+@router.post("/import/document")
+async def import_resume_document(
+    file: UploadFile = File(...),
+    mode: str = Form("preview"),
+    resume_id: str | None = Form(None),
+    title: str | None = Form(None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """一键解析旧简历（PDF / DOCX / Markdown / TXT）为完整结构化 ResumeDocument。"""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    file_name = file.filename or "resume.md"
+    try:
+        result = parse_resume_file(db, file_name=file_name, raw=raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    doc = ResumeDocument.model_validate(result["document"])
+    if mode == "preview":
+        return result
+
+    if mode == "overwrite":
+        if not resume_id:
+            raise HTTPException(status_code=400, detail="覆盖模式需要指定 resume_id")
+        target = db.get(ResumeVersion, resume_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="目标简历版本不存在")
+        keep_style = StyleConfig.model_validate(target.style_config_json)
+        doc.style = keep_style
+        doc, report = enrich_document_diagnostics(doc)
+        target.document_json = doc.model_dump()
+        target.unconfirmed_count = report.unconfirmed_count
+        target.anti_slop_score = report.score
+        db.commit()
+        db.refresh(target)
+        return {**result, "version": _to_read_model(target).model_dump(mode="json")}
+
+    ver_title = (title or "").strip() or f"{file_name.rsplit('.', 1)[0]}（导入版）"
+    doc, report = enrich_document_diagnostics(doc)
+    row = ResumeVersion(
+        id=f"res_{uuid.uuid4().hex[:10]}",
+        title=ver_title[:160],
+        slug=_unique_slug(db, ver_title),
+        target_role=doc.basics.target_role,
+        target_pages=1,
+        is_master=False,
+        template_id=doc.style.template_id,
+        style_config_json=doc.style.model_dump(),
+        document_json=doc.model_dump(),
+        unconfirmed_count=report.unconfirmed_count,
+        anti_slop_score=report.score,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {**result, "version": _to_read_model(row).model_dump(mode="json")}
+
+
+class TranslateResumeRequest(BaseModel):
+    """整份简历中英双语翻译请求。"""
+
+    target_lang: str = "en"
+    create_new_version: bool = True
+    title: str | None = None
+
+
+@router.post("/{resume_id}/translate")
+def translate_resume_endpoint(
+    resume_id: str,
+    payload: TranslateResumeRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """一键翻译整份简历为英文或中文，默认派生关联新版本。"""
+    if payload.target_lang not in ("en", "zh"):
+        raise HTTPException(status_code=400, detail="target_lang 仅支持 en 或 zh")
+    src = db.get(ResumeVersion, resume_id)
+    if not src:
+        raise HTTPException(status_code=404, detail="简历版本不存在")
+
+    doc = ResumeDocument.model_validate(src.document_json)
+    translated_doc, mode = translate_resume_document(db, doc, payload.target_lang)  # type: ignore[arg-type]
+    translated_doc, report = enrich_document_diagnostics(translated_doc)
+
+    default_title = (
+        f"{src.title} (English)" if payload.target_lang == "en" else f"{src.title}（中文版）"
+    )
+    new_title = (payload.title or "").strip() or default_title
+
+    if payload.create_new_version:
+        target = ResumeVersion(
+            id=f"res_{uuid.uuid4().hex[:10]}",
+            title=new_title[:160],
+            slug=_unique_slug(db, new_title),
+            parent_version_id=src.id,
+            target_role=translated_doc.basics.target_role or src.target_role,
+            target_pages=src.target_pages,
+            is_master=False,
+            template_id=translated_doc.style.template_id,
+            style_config_json=translated_doc.style.model_dump(),
+            document_json=translated_doc.model_dump(),
+            unconfirmed_count=report.unconfirmed_count,
+            anti_slop_score=report.score,
+        )
+        db.add(target)
+    else:
+        src.document_json = translated_doc.model_dump()
+        src.target_role = translated_doc.basics.target_role or src.target_role
+        src.unconfirmed_count = report.unconfirmed_count
+        src.anti_slop_score = report.score
+        target = src
+
+    db.commit()
+    db.refresh(target)
+    return {
+        "resume_id": target.id,
+        "title": target.title,
+        "target_lang": payload.target_lang,
+        "translation_mode": mode,
+        "version": _to_read_model(target).model_dump(mode="json"),
+    }
 
 
 @router.post("/{resume_id}/lint", response_model=LintReport)

@@ -1,13 +1,16 @@
-import React, { useRef } from "react";
+import React, { useMemo, useRef } from "react";
 import {
   ArrowDownUp,
+  Eye,
+  EyeOff,
   LayoutTemplate,
   Maximize2,
   MoveHorizontal,
   Minus,
   Plus,
 } from "lucide-react";
-import { ResumeRenderer } from "../../engine/ResumeRenderer";
+import { ResumeRenderer, type InlineEditTarget } from "../../engine/ResumeRenderer";
+import { maskResumeDocument } from "../../engine/privacyMask";
 import {
   PageMetricsOverlay,
   A4_HEIGHT_MM,
@@ -32,13 +35,46 @@ export const CanvasStage: React.FC = () => {
   const compressHorizontal = useResumeStore((s) => s.compressHorizontal);
   const applyDensityPreset = useResumeStore((s) => s.applyDensityPreset);
   const updateStyle = useResumeStore((s) => s.updateStyle);
+  const updateDocument = useResumeStore((s) => s.updateDocument);
   const resizeInlineImage = useResumeStore((s) => s.resizeInlineImage);
   const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
+  const privacyMode = useWorkbenchStore((s) => s.privacyMode);
+  const privacyMaskIdentity = useWorkbenchStore((s) => s.privacyMaskIdentity);
+  const togglePrivacyMode = useWorkbenchStore((s) => s.togglePrivacyMode);
+  const togglePrivacyMaskIdentity = useWorkbenchStore((s) => s.togglePrivacyMaskIdentity);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
 
-  if (!doc || !activeVersion) {
+  const displayDoc = useMemo(() => {
+    if (!doc) return null;
+    return privacyMode ? maskResumeDocument(doc, privacyMaskIdentity) : doc;
+  }, [doc, privacyMode, privacyMaskIdentity]);
+
+  const handleInlineEdit = (target: InlineEditTarget, value: string) => {
+    if (privacyMode) return;
+    updateDocument((draft) => {
+      if (target.kind === "basics") {
+        draft.basics[target.field] = value;
+      } else if (target.kind === "module") {
+        const mod = draft.modules.find((m) => m.id === target.moduleId);
+        if (mod) mod[target.field] = value;
+      } else if (target.kind === "entry") {
+        const entry = draft.modules
+          .find((m) => m.id === target.moduleId)
+          ?.items.find((it) => it.id === target.entryId);
+        if (entry) entry[target.field] = value;
+      } else if (target.kind === "bullet") {
+        const bullet = draft.modules
+          .find((m) => m.id === target.moduleId)
+          ?.items.find((it) => it.id === target.entryId)
+          ?.bullets.find((b) => b.id === target.bulletId);
+        if (bullet) bullet.text = value;
+      }
+    }, true);
+  };
+
+  if (!doc || !displayDoc || !activeVersion) {
     return (
       <div className="flex flex-1 items-center justify-center rc-canvas-dots text-sm text-slate-500">
         正在加载简历画布...
@@ -152,6 +188,20 @@ export const CanvasStage: React.FC = () => {
             <LayoutTemplate className="h-3 w-3" />
             换模板
           </button>
+          <button
+            type="button"
+            data-testid="toggle-privacy-mode"
+            onClick={togglePrivacyMode}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+              privacyMode
+                ? "border-amber-400 bg-amber-50 text-amber-800"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+            title="一键隐私脱敏预览（不改动原数据，适合截图求评）"
+          >
+            {privacyMode ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            {privacyMode ? "退出脱敏" : "隐私脱敏"}
+          </button>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -185,6 +235,26 @@ export const CanvasStage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 隐私脱敏模式提示条 */}
+      {privacyMode && (
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900"
+          data-testid="privacy-banner"
+        >
+          <span>已开启隐私脱敏预览（原数据未改动，适合截图发群求评；关闭后恢复双击直编）</span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              checked={privacyMaskIdentity}
+              onChange={togglePrivacyMaskIdentity}
+              data-testid="toggle-privacy-identity"
+              className="rounded border-amber-400 text-amber-600"
+            />
+            同时隐去姓名 / 学校 / 公司 / 照片
+          </label>
+        </div>
+      )}
 
       {/* 可滚动多页独立 A4 纸张舞台 */}
       <div
@@ -230,8 +300,8 @@ export const CanvasStage: React.FC = () => {
                       }}
                     >
                       <ResumeRenderer
-                        doc={doc}
-                        style={doc.style}
+                        doc={displayDoc}
+                        style={displayDoc.style}
                         templates={templates}
                         selectedModuleId={selectedModuleId}
                         selectedEntryId={selectedEntryId}
@@ -242,9 +312,12 @@ export const CanvasStage: React.FC = () => {
                         minPages={metrics.pageCount}
                         embedded
                         canvasZoom={canvasZoom}
-                        onResizePhotoScale={(scale) => updateStyle({ photo_scale: scale })}
-                        onResizeInlineImage={resizeInlineImage}
-                        onReorderMeta={reorderBasicsMeta}
+                        onResizePhotoScale={
+                          privacyMode ? undefined : (scale) => updateStyle({ photo_scale: scale })
+                        }
+                        onResizeInlineImage={privacyMode ? undefined : resizeInlineImage}
+                        onReorderMeta={privacyMode ? undefined : reorderBasicsMeta}
+                        onInlineEdit={privacyMode ? undefined : handleInlineEdit}
                       />
                     </div>
                   </div>

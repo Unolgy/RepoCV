@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -184,6 +185,65 @@ class LlmClient:
             temperature=0.1,
         )
         return _extract_json_object(raw) if raw else None
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        temperature: float = 0.25,
+    ) -> Iterator[str]:
+        """真正 SSE 流式调用 OpenAI 兼容 /chat/completions（stream=True）并逐 delta 产出文本。"""
+        if not self.is_text_configured():
+            return
+        base = _normalize_base_url(str(self.text_cfg.get("base_url", "")))
+        model = str(self.text_cfg.get("model", "")).strip()
+        api_key = str(self.text_cfg.get("api_key", "")).strip() or "ollama"
+        timeout = float(self.text_cfg.get("timeout_seconds", 60))
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        url = f"{base}/chat/completions"
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                with client.stream("POST", url, headers=headers, json=payload) as resp:
+                    if resp.status_code != 200:
+                        return
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if "text/event-stream" not in ctype and "application/json" in ctype:
+                        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                        choices = data.get("choices") or []
+                        if choices:
+                            txt = str((choices[0].get("message") or {}).get("content") or "")
+                            if txt:
+                                yield txt
+                        return
+                    for line in resp.iter_lines():
+                        if not line:
+                            continue
+                        if not line.startswith("data:"):
+                            continue
+                        chunk = line[5:].strip()
+                        if chunk == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(chunk)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = obj.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = (choices[0].get("delta") or {}).get("content")
+                        if isinstance(delta, str) and delta:
+                            yield delta
+        except Exception:
+            return
 
 
 def resolve_gh_cli_token() -> str:

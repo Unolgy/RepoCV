@@ -289,6 +289,53 @@ def tailor_resume_for_jd(
         summary_note = "已按目标 JD 重排项目并展开为适合深挖阅读的两页版本。"
 
     doc.style = style
+
+    # 若已配置文本 LLM，针对目标 JD 与缺失关键词对前 2 个核心项目执行真实事实约束的语义改写
+    llm = LlmClient(db)
+    if llm.is_text_configured() and proj_mod.items:
+        target_entries = proj_mod.items[:2]
+        payload_items = [
+            {
+                "entry_id": it.id,
+                "title": it.title,
+                "bullets": [{"id": b.id, "text": b.text} for b in it.bullets],
+            }
+            for it in target_entries
+            if it.bullets
+        ]
+        if payload_items:
+            import json as _json
+
+            parsed = llm.chat_json(
+                "你是资深技术简历定制专家。根据目标岗位 JD 与缺失关键词，在不新增任何虚假数字/公司/技术的前提下，"
+                "优化项目要点措辞使其更贴合岗位重点，保留全部 **加粗** 关键词与【待确认】占位符。"
+                "严禁出现 .py/.json 文件名、内部函数名、小样本 100% 或「赋能/闭环/护栏/多维/底座」黑话。"
+                '输出 JSON：{"entries":[{"entry_id":"...","bullets":[{"id":"...","text":"..."}]}]}。',
+                f"目标岗位：{req.target_role}\n缺失关键词：{', '.join(match_report.missing_keywords[:10])}\n"
+                f"岗位 JD：{req.jd_text[:1500]}\n项目要点：{_json.dumps(payload_items, ensure_ascii=False)}",
+                temperature=0.2,
+            )
+            if isinstance(parsed, dict) and isinstance(parsed.get("entries"), list):
+                rewritten_map: dict[tuple[str, str], str] = {}
+                for e_obj in parsed["entries"]:
+                    if not isinstance(e_obj, dict):
+                        continue
+                    eid = str(e_obj.get("entry_id") or "")
+                    for b_obj in e_obj.get("bullets") or []:
+                        if isinstance(b_obj, dict) and b_obj.get("id") and b_obj.get("text"):
+                            clean_txt, _ = sanitize_resume_bullet(str(b_obj["text"]))
+                            if clean_txt:
+                                rewritten_map[(eid, str(b_obj["id"]))] = clean_txt
+                changed_cnt = 0
+                for it in target_entries:
+                    for b in it.bullets:
+                        key = (it.id, b.id)
+                        if key in rewritten_map and rewritten_map[key] != b.text:
+                            b.text = rewritten_map[key]
+                            changed_cnt += 1
+                if changed_cnt > 0:
+                    summary_note += f"（已完成 {changed_cnt} 条要点的 AI 岗位语义改写）"
+
     doc, lint_report = enrich_document_diagnostics(doc)
     reordered_titles = [it.title for it in proj_mod.items]
 

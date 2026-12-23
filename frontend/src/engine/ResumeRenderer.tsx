@@ -134,6 +134,117 @@ const ResizablePhotoBox: React.FC<ResizablePhotoBoxProps> = ({
   );
 };
 
+export type InlineEditTarget =
+  | { kind: "basics"; field: "name" | "target_role" | "tagline" }
+  | { kind: "module"; moduleId: string; field: "title" | "content" }
+  | {
+      kind: "entry";
+      moduleId: string;
+      entryId: string;
+      field: "school" | "title" | "role" | "detail" | "summary" | "category" | "skills_text";
+    }
+  | { kind: "bullet"; moduleId: string; entryId: string; bulletId: string };
+
+interface InlineEditableProps {
+  value: string;
+  target: InlineEditTarget;
+  multiline?: boolean;
+  enabled: boolean;
+  onCommit?: (target: InlineEditTarget, value: string) => void;
+  children: React.ReactNode;
+}
+
+const InlineEditable: React.FC<InlineEditableProps> = ({
+  value,
+  target,
+  multiline = false,
+  enabled,
+  onCommit,
+  children,
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [value, editing]);
+
+  if (!enabled || !onCommit) {
+    return <>{children}</>;
+  }
+
+  const commit = () => {
+    setEditing(false);
+    if (draft !== value) {
+      onCommit(target, draft);
+    }
+  };
+
+  if (editing) {
+    if (multiline) {
+      return (
+        <textarea
+          className="rc-inline-edit-textarea rc-no-print"
+          value={draft}
+          rows={Math.max(2, Math.min(6, Math.ceil(draft.length / 44)))}
+          autoFocus
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setDraft(value);
+              setEditing(false);
+            } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+      );
+    }
+    return (
+      <input
+        type="text"
+        className="rc-inline-edit-input rc-no-print"
+        value={draft}
+        autoFocus
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setDraft(value);
+            setEditing(false);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="rc-inline-editable"
+      data-inline-editable="true"
+      title="双击直接修改文字"
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        setDraft(value);
+        setEditing(true);
+      }}
+    >
+      {children}
+    </span>
+  );
+};
+
 interface ResumeRendererProps {
   doc: ResumeDocument;
   style?: StyleConfig;
@@ -148,6 +259,7 @@ interface ResumeRendererProps {
   onResizePhotoScale?: (scale: number) => void;
   onResizeInlineImage?: (src: string, widthPx: number | null) => void;
   onReorderMeta?: (fromKey: string, toKey: string) => void;
+  onInlineEdit?: (target: InlineEditTarget, value: string) => void;
 }
 
 export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
@@ -164,7 +276,9 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   onResizePhotoScale,
   onResizeInlineImage,
   onReorderMeta,
+  onInlineEdit,
 }) => {
+  const inlineEnabled = Boolean(onInlineEdit);
   const [draggingMetaKey, setDraggingMetaKey] = useState<string | null>(null);
   const [dragOverMetaKey, setDragOverMetaKey] = useState<string | null>(null);
 
@@ -214,7 +328,14 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     >
       <div className="rc-edu-row">
         <div>
-          <span className="rc-edu-school">{item.school}</span>
+          <InlineEditable
+            value={item.school}
+            target={{ kind: "entry", moduleId: modId, entryId: item.id, field: "school" }}
+            enabled={inlineEnabled}
+            onCommit={onInlineEdit}
+          >
+            <span className="rc-edu-school">{item.school}</span>
+          </InlineEditable>
           {item.tags
             .filter((t) => t.trim())
             .map((t, i) => (
@@ -236,7 +357,15 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             item.text_align && item.text_align !== "left" ? ` rc-align-${item.text_align}` : ""
           }`}
         >
-          {renderInlineNodes(item.detail, richOpts)}
+          <InlineEditable
+            value={item.detail}
+            target={{ kind: "entry", moduleId: modId, entryId: item.id, field: "detail" }}
+            multiline
+            enabled={inlineEnabled}
+            onCommit={onInlineEdit}
+          >
+            {renderInlineNodes(item.detail, richOpts)}
+          </InlineEditable>
         </div>
       )}
     </div>
@@ -265,8 +394,24 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
       >
         <div className="rc-entry-bar">
           <div className="rc-entry-bar-left">
-            <span className="rc-entry-title">{item.title}</span>
-            {item.role.trim() && <span className="rc-entry-role">{item.role}</span>}
+            <InlineEditable
+              value={item.title}
+              target={{ kind: "entry", moduleId: modId, entryId: item.id, field: "title" }}
+              enabled={inlineEnabled}
+              onCommit={onInlineEdit}
+            >
+              <span className="rc-entry-title">{item.title}</span>
+            </InlineEditable>
+            {item.role.trim() && (
+              <InlineEditable
+                value={item.role}
+                target={{ kind: "entry", moduleId: modId, entryId: item.id, field: "role" }}
+                enabled={inlineEnabled}
+                onCommit={onInlineEdit}
+              >
+                <span className="rc-entry-role">{item.role}</span>
+              </InlineEditable>
+            )}
             {item.link_display.trim() &&
               (safeUrl ? (
                 <a
@@ -286,7 +431,15 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         </div>
         {item.summary.trim() && (
           <div className={`rc-entry-summary${alignCls}`}>
-            {renderInlineNodes(item.summary, richOpts)}
+            <InlineEditable
+              value={item.summary}
+              target={{ kind: "entry", moduleId: modId, entryId: item.id, field: "summary" }}
+              multiline
+              enabled={inlineEnabled}
+              onCommit={onInlineEdit}
+            >
+              {renderInlineNodes(item.summary, richOpts)}
+            </InlineEditable>
           </div>
         )}
         {item.bullets.some((b) => b.text.trim()) && (
@@ -294,7 +447,17 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             {item.bullets
               .filter((b) => b.text.trim())
               .map((b) => (
-                <li key={b.id}>{renderInlineNodes(b.text, richOpts)}</li>
+                <li key={b.id}>
+                  <InlineEditable
+                    value={b.text}
+                    target={{ kind: "bullet", moduleId: modId, entryId: item.id, bulletId: b.id }}
+                    multiline
+                    enabled={inlineEnabled}
+                    onCommit={onInlineEdit}
+                  >
+                    {renderInlineNodes(b.text, richOpts)}
+                  </InlineEditable>
+                </li>
               ))}
           </ul>
         )}
@@ -317,7 +480,17 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     if (mod.type === "summary" || mod.type === "hobbies") {
       if (mod.content.trim()) {
         body = (
-          <p className={`rc-summary${modAlignCls}`}>{renderInlineNodes(mod.content, richOpts)}</p>
+          <p className={`rc-summary${modAlignCls}`}>
+            <InlineEditable
+              value={mod.content}
+              target={{ kind: "module", moduleId: mod.id, field: "content" }}
+              multiline
+              enabled={inlineEnabled}
+              onCommit={onInlineEdit}
+            >
+              {renderInlineNodes(mod.content, richOpts)}
+            </InlineEditable>
+          </p>
         );
       }
     } else if (mod.type === "job_intent" || mod.type === "exam_info") {
@@ -351,8 +524,25 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           <ul className="rc-skill-list">
             {visibleItems.map((it) => (
               <li key={it.id}>
-                {it.category.trim() && <strong>{it.category}：</strong>}
-                {renderInlineNodes(it.skills_text, richOpts)}
+                {it.category.trim() && (
+                  <InlineEditable
+                    value={it.category}
+                    target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "category" }}
+                    enabled={inlineEnabled}
+                    onCommit={onInlineEdit}
+                  >
+                    <strong>{it.category}：</strong>
+                  </InlineEditable>
+                )}
+                <InlineEditable
+                  value={it.skills_text}
+                  target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "skills_text" }}
+                  multiline
+                  enabled={inlineEnabled}
+                  onCommit={onInlineEdit}
+                >
+                  {renderInlineNodes(it.skills_text, richOpts)}
+                </InlineEditable>
               </li>
             ))}
           </ul>
@@ -372,8 +562,29 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             {visibleItems.map((it) => (
               <li key={it.id}>
                 <span>
-                  {it.title.trim() && <strong>{it.title}</strong>}
-                  {it.detail.trim() && <> · {renderInlineNodes(it.detail, richOpts)}</>}
+                  {it.title.trim() && (
+                    <InlineEditable
+                      value={it.title}
+                      target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "title" }}
+                      enabled={inlineEnabled}
+                      onCommit={onInlineEdit}
+                    >
+                      <strong>{it.title}</strong>
+                    </InlineEditable>
+                  )}
+                  {it.detail.trim() && (
+                    <>
+                      {" · "}
+                      <InlineEditable
+                        value={it.detail}
+                        target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "detail" }}
+                        enabled={inlineEnabled}
+                        onCommit={onInlineEdit}
+                      >
+                        {renderInlineNodes(it.detail, richOpts)}
+                      </InlineEditable>
+                    </>
+                  )}
                 </span>
                 {it.date_range && <span className="rc-date">{it.date_range}</span>}
               </li>
@@ -407,7 +618,14 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         onClick={() => onSelectModule?.(mod.id, null)}
       >
         <h2 className="rc-sec-title">
-          <span>{mod.title}</span>
+          <InlineEditable
+            value={mod.title}
+            target={{ kind: "module", moduleId: mod.id, field: "title" }}
+            enabled={inlineEnabled}
+            onCommit={onInlineEdit}
+          >
+            <span>{mod.title}</span>
+          </InlineEditable>
         </h2>
         {body}
       </section>
@@ -546,10 +764,35 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             >
               <div className="rc-header-main">
                 <div className="rc-name-row">
-                  <h1 className="rc-name">{b.name}</h1>
-                  {b.target_role && <span className="rc-role-badge">{b.target_role}</span>}
+                  <InlineEditable
+                    value={b.name}
+                    target={{ kind: "basics", field: "name" }}
+                    enabled={inlineEnabled}
+                    onCommit={onInlineEdit}
+                  >
+                    <h1 className="rc-name">{b.name}</h1>
+                  </InlineEditable>
+                  {b.target_role && (
+                    <InlineEditable
+                      value={b.target_role}
+                      target={{ kind: "basics", field: "target_role" }}
+                      enabled={inlineEnabled}
+                      onCommit={onInlineEdit}
+                    >
+                      <span className="rc-role-badge">{b.target_role}</span>
+                    </InlineEditable>
+                  )}
                 </div>
-                {b.tagline && <div className="rc-tagline">{b.tagline}</div>}
+                {b.tagline && (
+                  <InlineEditable
+                    value={b.tagline}
+                    target={{ kind: "basics", field: "tagline" }}
+                    enabled={inlineEnabled}
+                    onCommit={onInlineEdit}
+                  >
+                    <div className="rc-tagline">{b.tagline}</div>
+                  </InlineEditable>
+                )}
                 <div className="rc-meta-lines">
                   {metaItems.length > 0 &&
                     (headerLayout === "inline" ? (

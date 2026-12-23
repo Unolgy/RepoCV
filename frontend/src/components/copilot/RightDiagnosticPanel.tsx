@@ -13,10 +13,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { renderRichInline } from "../../engine/richText";
+import { ChatMarkdown } from "../common/ChatMarkdown";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
-import type { CopilotChatMessage, L2TrimDiffItem } from "../../types/career";
+import type { CopilotChatMessage, CopilotEditOp, L2TrimDiffItem } from "../../types/career";
 import type { SmartOnePagePlan } from "../../types/resume";
 
 export const RightDiagnosticPanel: React.FC = () => {
@@ -34,6 +36,7 @@ export const RightDiagnosticPanel: React.FC = () => {
   const focusItem = useWorkbenchStore((s) => s.focusItem);
   const activeModal = useWorkbenchStore((s) => s.activeModal);
   const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
+  const rightWidth = useWorkbenchStore((s) => s.rightWidth);
 
   const [tab, setTab] = useState<"diag" | "copilot">("diag");
   const [plan, setPlan] = useState<SmartOnePagePlan | null>(null);
@@ -76,6 +79,7 @@ export const RightDiagnosticPanel: React.FC = () => {
   ]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [appliedOpIds, setAppliedOpIds] = useState<string[]>([]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -113,6 +117,49 @@ export const RightDiagnosticPanel: React.FC = () => {
         ?.bullets.find((b) => b.id === bulletId);
       if (bullet) bullet.text = text;
     }, true);
+  };
+
+  const applyEditOp = (op: CopilotEditOp) => {
+    if (appliedOpIds.includes(op.id)) return;
+    updateDocument((draft) => {
+      if (op.op === "update_basics" && op.field) {
+        draft.basics[op.field] = op.suggested_text;
+      } else if (op.op === "update_module_content" && op.module_id) {
+        const mod = draft.modules.find((m) => m.id === op.module_id);
+        if (mod) mod.content = op.suggested_text;
+      } else if (op.op === "update_entry_summary" && op.module_id && op.entry_id) {
+        const entry = draft.modules
+          .find((m) => m.id === op.module_id)
+          ?.items.find((it) => it.id === op.entry_id);
+        if (entry) entry.summary = op.suggested_text;
+      } else if (op.op === "add_bullet" && op.module_id && op.entry_id) {
+        const entry = draft.modules
+          .find((m) => m.id === op.module_id)
+          ?.items.find((it) => it.id === op.entry_id);
+        if (entry) {
+          entry.bullets.push({
+            id: `b_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            text: op.suggested_text,
+            fact_refs: [],
+            has_unconfirmed: op.suggested_text.includes("【待确认】"),
+            slop_warnings: [],
+          });
+        }
+      } else if (op.op === "update_bullet" && op.module_id && op.entry_id && op.bullet_id) {
+        const bullet = draft.modules
+          .find((m) => m.id === op.module_id)
+          ?.items.find((it) => it.id === op.entry_id)
+          ?.bullets.find((b) => b.id === op.bullet_id);
+        if (bullet) bullet.text = op.suggested_text;
+      }
+    }, true);
+    setAppliedOpIds((prev) => [...prev, op.id]);
+  };
+
+  const applyAllEditOps = (ops: CopilotEditOp[]) => {
+    const pending = ops.filter((o) => !appliedOpIds.includes(o.id));
+    if (pending.length === 0) return;
+    pending.forEach((o) => applyEditOp(o));
   };
 
   const handleSendChat = async (rawPrompt?: string) => {
@@ -154,6 +201,14 @@ export const RightDiagnosticPanel: React.FC = () => {
               copy[copy.length - 1] = { ...copy[copy.length - 1], patch };
               return copy;
             });
+          },
+          onPatchBatch: (ops) => {
+            setMessages((prev) => {
+              const copy = [...prev];
+              copy[copy.length - 1] = { ...copy[copy.length - 1], patchBatch: ops };
+              return copy;
+            });
+            chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
           },
           onDocumentUpdated: (payload) => {
             applyExternalDocument(payload.document_json);
@@ -202,7 +257,11 @@ export const RightDiagnosticPanel: React.FC = () => {
       : "text-rose-700 bg-rose-50 border-rose-200";
 
   return (
-    <aside className="flex h-full w-[315px] shrink-0 flex-col border-l border-slate-200 bg-white">
+    <aside
+      className="flex h-full shrink-0 flex-col border-l border-slate-200 bg-white"
+      style={{ width: `${rightWidth}px` }}
+      data-testid="right-sidebar"
+    >
       {/* 顶部双标签 */}
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50/60 px-2 pt-1">
         <div className="flex flex-1 gap-1">
@@ -464,7 +523,7 @@ export const RightDiagnosticPanel: React.FC = () => {
           )}
 
           <div className="flex flex-wrap gap-1.5 border-b border-slate-100 p-2.5">
-            {["检查简历常见问题", "怎么压缩为一页", "检查数据是否真实"].map((quick) => (
+            {["检查简历常见问题", "精简冗长要点", "怎么压缩为一页"].map((quick) => (
               <button
                 key={quick}
                 type="button"
@@ -496,7 +555,17 @@ export const RightDiagnosticPanel: React.FC = () => {
                     : "mr-3 border border-slate-200 bg-slate-50 text-slate-800"
                 }`}
               >
-                <div className="whitespace-pre-wrap">{m.content || (streaming && idx === messages.length - 1 ? "思考中..." : "")}</div>
+                {m.role === "assistant" ? (
+                  <div data-testid="copilot-assistant-msg">
+                    <ChatMarkdown
+                      text={
+                        m.content || (streaming && idx === messages.length - 1 ? "思考中..." : "")
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="whitespace-pre-wrap">{m.content}</div>
+                )}
 
                 {m.citations && m.citations.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1 border-t border-slate-200/70 pt-1.5">
@@ -529,10 +598,68 @@ export const RightDiagnosticPanel: React.FC = () => {
                   </div>
                 )}
 
+                {m.patchBatch && m.patchBatch.length > 0 && (
+                  <div className="mt-2 space-y-1.5" data-testid="copilot-patch-batch">
+                    {m.patchBatch.length > 1 && (
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-medium text-slate-600">
+                          共 {m.patchBatch.length} 项修改建议
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => applyAllEditOps(m.patchBatch!)}
+                          className="rounded bg-[#0f6eb4] px-2 py-0.5 font-medium text-white hover:bg-[#0d5e9b]"
+                        >
+                          全部采纳
+                        </button>
+                      </div>
+                    )}
+                    {m.patchBatch.map((op) => {
+                      const applied = appliedOpIds.includes(op.id);
+                      return (
+                        <div
+                          key={op.id}
+                          className="rounded-lg border border-sky-200 bg-white p-2 text-[10.5px] space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold text-[#0f6eb4]">{op.label}</span>
+                            {applied ? (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.2 text-[9.5px] text-emerald-700">
+                                <Check className="h-2.5 w-2.5" />
+                                已采纳
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                data-testid={`apply-op-${op.id}`}
+                                onClick={() => applyEditOp(op)}
+                                className="rounded bg-[#0f6eb4] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[#0d5e9b]"
+                              >
+                                采纳
+                              </button>
+                            )}
+                          </div>
+                          {op.original_text && (
+                            <div className="text-slate-400 line-through">
+                              {renderRichInline(op.original_text, `op_orig_${op.id}`)}
+                            </div>
+                          )}
+                          <div className="rounded bg-emerald-50/70 px-1.5 py-1 font-medium text-emerald-900">
+                            {renderRichInline(op.suggested_text, `op_sug_${op.id}`)}
+                          </div>
+                          {op.reason && <div className="text-[9.5px] text-slate-500">{op.reason}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {m.patch && (
                   <div className="mt-2 rounded-lg border border-sky-200 bg-white p-2 text-[10.5px]">
                     <div className="font-semibold text-[#0f6eb4]">建议修改：{m.patch.reason}</div>
-                    <div className="mt-1 text-slate-700">{m.patch.suggested_text}</div>
+                    <div className="mt-1 text-slate-700">
+                      {renderRichInline(m.patch.suggested_text, `patch_sug_${m.patch.id}`)}
+                    </div>
                     <button
                       type="button"
                       onClick={() =>

@@ -1,5 +1,6 @@
-import React from "react";
-import { Check, RotateCcw } from "lucide-react";
+import React, { useState } from "react";
+import { Check, Languages, Loader2, RotateCcw } from "lucide-react";
+import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { getTemplateMeta, LOCAL_TEMPLATES } from "../../engine/templateLoader";
@@ -17,9 +18,31 @@ interface StylePopoverProps {
 
 export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   const doc = useResumeStore((s) => s.document);
+  const activeVersion = useResumeStore((s) => s.activeVersion);
+  const selectVersion = useResumeStore((s) => s.selectVersion);
+  const flushSave = useResumeStore((s) => s.flushSave);
   const updateStyle = useResumeStore((s) => s.updateStyle);
   const toggleHeaderLanguage = useResumeStore((s) => s.toggleHeaderLanguage);
   const templates = useWorkbenchStore((s) => s.templates);
+  const [translating, setTranslating] = useState<"en" | "zh" | null>(null);
+
+  const runTranslate = async (lang: "en" | "zh") => {
+    if (!activeVersion || translating) return;
+    setTranslating(lang);
+    try {
+      await flushSave();
+      const res = await api.translateResume(activeVersion.id, {
+        target_lang: lang,
+        create_new_version: true,
+      });
+      const list = await api.listResumes();
+      useResumeStore.setState({ versions: list });
+      await selectVersion(res.resume_id);
+      onClose();
+    } finally {
+      setTranslating(null);
+    }
+  };
 
   if (!doc) return null;
   const tplList = templates.length > 0 ? templates : LOCAL_TEMPLATES;
@@ -153,6 +176,34 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
               className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] text-slate-700 hover:bg-slate-50"
             >
               English
+            </button>
+          </div>
+        </div>
+
+        {/* 一键整份翻译为双语新版本 */}
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="inline-flex items-center gap-1 text-slate-600">
+            <Languages className="h-3 w-3 text-[#0f6eb4]" />
+            整份翻译
+          </span>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              disabled={translating !== null}
+              onClick={() => void runTranslate("en")}
+              className="inline-flex items-center gap-1 rounded border border-[#0f6eb4]/35 bg-sky-50 px-2 py-0.5 text-[10.5px] font-medium text-[#0f6eb4] hover:bg-sky-100 disabled:opacity-50"
+            >
+              {translating === "en" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+              派生英文版
+            </button>
+            <button
+              type="button"
+              disabled={translating !== null}
+              onClick={() => void runTranslate("zh")}
+              className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[10.5px] text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {translating === "zh" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+              派生中文版
             </button>
           </div>
         </div>

@@ -17,15 +17,22 @@ import type {
   TemplateId,
 } from "../types/resume";
 import type {
+  ApplicationListResponse,
   BulletRewriteMode,
   BulletRewriteResponse,
   CopilotCitation,
   CopilotDocumentUpdate,
+  CopilotEditOp,
   CopilotPatchProposal,
   HrOpenerResponse,
   InterviewPrepResponse,
   JdMatchReport,
+  JobApplication,
+  JobApplicationCreatePayload,
+  JobApplicationUpdatePayload,
   L2TrimDiffResponse,
+  MockInterviewSession,
+  MockInterviewStartPayload,
   TailorResumeResponse,
 } from "../types/career";
 import type {
@@ -128,6 +135,10 @@ export const api = {
   // 快照
   listSnapshots: (resumeId: string) =>
     requestJson<ResumeSnapshot[]>(`/api/v1/resumes/${resumeId}/snapshots`),
+  getSnapshot: (resumeId: string, snapshotId: string) =>
+    requestJson<ResumeSnapshot & { document_json: ResumeDocument }>(
+      `/api/v1/resumes/${resumeId}/snapshots/${snapshotId}`
+    ),
   createSnapshot: (resumeId: string, label: string) =>
     requestJson<ResumeSnapshot>(`/api/v1/resumes/${resumeId}/snapshots`, {
       method: "POST",
@@ -146,6 +157,57 @@ export const api = {
     requestJson<ResumeVersion>("/api/v1/resumes/import/json", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  importResumeDocument: async (
+    file: File,
+    opts: { mode?: "preview" | "new_version" | "overwrite"; resumeId?: string; title?: string } = {}
+  ): Promise<{
+    document: ResumeDocument;
+    parse_mode: "llm" | "heuristic";
+    summary: {
+      name: string;
+      target_role: string;
+      module_count: number;
+      entry_count: number;
+      bullet_count: number;
+    };
+    warnings: string[];
+    version?: ResumeVersion;
+  }> => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("mode", opts.mode || "preview");
+    if (opts.resumeId) form.append("resume_id", opts.resumeId);
+    if (opts.title) form.append("title", opts.title);
+    const res = await fetch("/api/v1/resumes/import/document", {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `解析旧简历失败 (${res.status})`;
+      try {
+        const data = (await res.json()) as { detail?: string };
+        if (data.detail) msg = data.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return await res.json();
+  },
+  translateResume: (
+    resumeId: string,
+    body: { target_lang: "en" | "zh"; create_new_version?: boolean; title?: string }
+  ) =>
+    requestJson<{
+      resume_id: string;
+      title: string;
+      target_lang: "en" | "zh";
+      translation_mode: string;
+      version: ResumeVersion;
+    }>(`/api/v1/resumes/${resumeId}/translate`, {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 
   // 诊断体检与智能一页
@@ -471,6 +533,7 @@ export const api = {
       onCitations?: (citations: CopilotCitation[]) => void;
       onToken?: (delta: string) => void;
       onPatch?: (patch: CopilotPatchProposal) => void;
+      onPatchBatch?: (ops: CopilotEditOp[]) => void;
       onDocumentUpdated?: (payload: CopilotDocumentUpdate & { document_json: ResumeDocument }) => void;
       onDone?: () => void;
     }
@@ -503,6 +566,8 @@ export const api = {
           handlers.onToken?.(payload.delta);
         } else if (eventType === "patch_proposal") {
           handlers.onPatch?.(payload as unknown as CopilotPatchProposal);
+        } else if (eventType === "patch_batch" && Array.isArray(payload.ops)) {
+          handlers.onPatchBatch?.(payload.ops as CopilotEditOp[]);
         } else if (eventType === "document_updated") {
           handlers.onDocumentUpdated?.(
             payload as unknown as CopilotDocumentUpdate & { document_json: ResumeDocument }
@@ -529,4 +594,53 @@ export const api = {
       dispatchBlock(buffer);
     }
   },
+
+  // 投递追踪看板
+  listApplications: (params?: { status?: string; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== "all") qs.set("status", params.status);
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson<ApplicationListResponse>(`/api/v1/applications${suffix}`);
+  },
+  createApplication: (body: JobApplicationCreatePayload) =>
+    requestJson<JobApplication>("/api/v1/applications", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateApplication: (id: string, body: JobApplicationUpdatePayload) =>
+    requestJson<JobApplication>(`/api/v1/applications/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteApplication: (id: string) =>
+    requestJson<{ deleted: boolean; id: string }>(`/api/v1/applications/${id}`, {
+      method: "DELETE",
+    }),
+
+  // AI 互动模拟面试官
+  startMockInterview: (resumeId: string, body: MockInterviewStartPayload) =>
+    requestJson<MockInterviewSession>(`/api/v1/career/resumes/${resumeId}/mock-interview/start`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listMockInterviews: (resumeId?: string) => {
+    const suffix = resumeId ? `?resume_id=${encodeURIComponent(resumeId)}` : "";
+    return requestJson<MockInterviewSession[]>(`/api/v1/career/mock-interview${suffix}`);
+  },
+  getMockInterview: (sessionId: string) =>
+    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}`),
+  answerMockInterview: (sessionId: string, answer: string) =>
+    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    }),
+  finishMockInterview: (sessionId: string) =>
+    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}/finish`, {
+      method: "POST",
+    }),
+  deleteMockInterview: (sessionId: string) =>
+    requestJson<{ deleted: boolean; id: string }>(`/api/v1/career/mock-interview/${sessionId}`, {
+      method: "DELETE",
+    }),
 };

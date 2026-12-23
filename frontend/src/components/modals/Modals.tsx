@@ -20,8 +20,12 @@ import { SOURCE_TYPE_LABELS } from "../editor/FactEvidenceBadge";
 import { GitIngestModal } from "../ingest/GitIngestModal";
 import { FolderIngestModal } from "../ingest/FolderIngestModal";
 import { CareerToolboxModal } from "../career/CareerToolboxModal";
+import { ApplicationTrackerModal } from "../career/ApplicationTrackerModal";
+import { MockInterviewModal } from "../career/MockInterviewModal";
 import { MarkdownGuideModal } from "./MarkdownGuideModal";
 import { TemplateGalleryModal } from "./TemplateGalleryModal";
+import { VersionDiffModal } from "./VersionDiffModal";
+import { ResumeImportModal } from "./ResumeImportModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -892,7 +896,11 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "git_ingest") return <GitIngestModal onClose={close} />;
   if (activeModal === "folder_ingest") return <FolderIngestModal onClose={close} />;
   if (activeModal === "career_toolbox") return <CareerToolboxModal onClose={close} />;
+  if (activeModal === "applications") return <ApplicationTrackerModal onClose={close} />;
+  if (activeModal === "mock_interview") return <MockInterviewModal onClose={close} />;
   if (activeModal === "md_guide") return <MarkdownGuideModal onClose={close} />;
   if (activeModal === "template_gallery") return <TemplateGalleryModal onClose={close} />;
+  if (activeModal === "version_diff") return <VersionDiffModal onClose={close} />;
+  if (activeModal === "resume_import") return <ResumeImportModal onClose={close} />;
   return null;
 };

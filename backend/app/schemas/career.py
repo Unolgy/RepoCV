@@ -186,3 +186,159 @@ class CareerArtifactRead(BaseModel):
     jd_text: str
     payload_json: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
+
+
+ApplicationStatus = Literal[
+    "wishlist",
+    "applied",
+    "oa",
+    "interview_1",
+    "interview_2",
+    "hr",
+    "offer",
+    "rejected",
+]
+
+
+class JobApplicationCreate(BaseModel):
+    """新增投递记录请求。"""
+
+    company: str = Field(min_length=1, max_length=160)
+    role: str = Field(min_length=1, max_length=160)
+    city: str = Field(default="", max_length=80)
+    salary_range: str = Field(default="", max_length=80)
+    job_url: str = Field(default="", max_length=500)
+    jd_text: str = ""
+    resume_id: str | None = None
+    status: ApplicationStatus = "applied"
+    next_interview_at: str = Field(default="", max_length=64)
+    notes: str = ""
+
+
+class JobApplicationUpdate(BaseModel):
+    """更新投递记录请求。"""
+
+    company: str | None = Field(default=None, min_length=1, max_length=160)
+    role: str | None = Field(default=None, min_length=1, max_length=160)
+    city: str | None = Field(default=None, max_length=80)
+    salary_range: str | None = Field(default=None, max_length=80)
+    job_url: str | None = Field(default=None, max_length=500)
+    jd_text: str | None = None
+    resume_id: str | None = None
+    status: ApplicationStatus | None = None
+    next_interview_at: str | None = Field(default=None, max_length=64)
+    notes: str | None = None
+    match_score: int | None = Field(default=None, ge=0, le=100)
+
+
+class JobApplicationRead(BaseModel):
+    """投递记录视图。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company: str
+    role: str
+    city: str
+    salary_range: str
+    job_url: str
+    jd_text: str
+    resume_id: str | None
+    resume_title_snapshot: str
+    match_score: int | None
+    status: ApplicationStatus
+    next_interview_at: str
+    notes: str
+    applied_at: datetime
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApplicationStats(BaseModel):
+    """投递漏斗统计概览。"""
+
+    total: int
+    by_status: dict[str, int] = Field(default_factory=dict)
+    interview_rate: float = 0.0
+    offer_count: int = 0
+    avg_match_score: float | None = None
+
+
+class ApplicationListResponse(BaseModel):
+    """投递列表与漏斗统计响应。"""
+
+    items: list[JobApplicationRead] = Field(default_factory=list)
+    stats: ApplicationStats
+
+
+class MockInterviewStartRequest(BaseModel):
+    """发起 AI 模拟面试会话请求。"""
+
+    company: str = Field(default="", max_length=160)
+    target_role: str = Field(default="", max_length=160)
+    jd_text: str = ""
+    difficulty: Literal["normal", "hard"] = "normal"
+    max_rounds: int = Field(default=4, ge=2, le=6)
+
+
+class MockInterviewAnswerRequest(BaseModel):
+    """提交候选人本轮回答。"""
+
+    answer: str = Field(min_length=2)
+
+
+class MockAnswerEvaluation(BaseModel):
+    """单轮回答三维度评估结果。"""
+
+    tech_depth: int = Field(ge=0, le=100)
+    structure: int = Field(ge=0, le=100)
+    evidence_match: int = Field(ge=0, le=100)
+    overall: int = Field(ge=0, le=100)
+    strengths: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    improved_answer: str = ""
+    follow_up_hint: str = ""
+
+
+class MockInterviewMessage(BaseModel):
+    """模拟面试对话消息。"""
+
+    id: str
+    role: Literal["interviewer", "candidate"]
+    round: int
+    question_type: str = ""
+    content: str
+    evaluation: MockAnswerEvaluation | None = None
+    created_at: str
+
+
+class MockInterviewReport(BaseModel):
+    """模拟面试结束后生成的综合评估报告。"""
+
+    overall_score: int = Field(ge=0, le=100)
+    avg_tech_depth: int = Field(ge=0, le=100)
+    avg_structure: int = Field(ge=0, le=100)
+    avg_evidence_match: int = Field(ge=0, le=100)
+    answered_rounds: int = 0
+    verdict: str = ""
+    top_strengths: list[str] = Field(default_factory=list)
+    priority_fixes: list[str] = Field(default_factory=list)
+    recommended_drills: list[str] = Field(default_factory=list)
+
+
+class MockInterviewSessionRead(BaseModel):
+    """模拟面试完整会话视图。"""
+
+    id: str
+    resume_id: str
+    company: str
+    target_role: str
+    jd_text: str
+    difficulty: Literal["normal", "hard"]
+    status: Literal["in_progress", "completed"]
+    current_round: int
+    max_rounds: int
+    messages: list[MockInterviewMessage] = Field(default_factory=list)
+    report: MockInterviewReport | None = None
+    created_at: datetime
+    updated_at: datetime

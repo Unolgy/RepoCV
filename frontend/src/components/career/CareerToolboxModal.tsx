@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
+import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type {
   HrOpenerResponse,
   InterviewPrepResponse,
@@ -26,6 +27,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
   const activeVersion = useResumeStore((s) => s.activeVersion);
   const selectVersion = useResumeStore((s) => s.selectVersion);
   const loadInitial = useResumeStore((s) => s.loadInitial);
+  const openMockInterview = useWorkbenchStore((s) => s.openMockInterview);
 
   const [tab, setTab] = useState<TabId>("jd");
   const [jdText, setJdText] = useState("");
@@ -185,13 +187,27 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                openMockInterview({
+                  targetRole: targetRole.trim() || activeVersion.target_role,
+                  jdText: jdText.trim(),
+                })
+              }
+              className="hidden rounded-lg border border-[#0f6eb4]/35 bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-[#0f6eb4] hover:bg-sky-100 sm:inline-flex"
+            >
+              进入 AI 模拟面试
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5 rc-scroll">

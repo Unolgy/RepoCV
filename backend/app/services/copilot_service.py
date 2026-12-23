@@ -154,6 +154,253 @@ def _sse(event_type: str, payload: dict[str, Any]) -> str:
     return f"event: {event_type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+_EDIT_INTENT_RE = re.compile(
+    r"(?:把|将)?.*(?:改成|改为|重写|优化|精简|压缩|润色|换动词|修改|调整|新增|添加|补充|换成)",
+    re.DOTALL,
+)
+_TARGET_ROLE_CMD_RE = re.compile(
+    r"(?:求职意向|目标岗位|意向岗位)(?:改|调|设|换)(?:成|为)\s*[「\"']?([^」\"'。；，,\n]{2,40})"
+)
+
+
+def _serialize_resume_for_llm(doc: ResumeDocument) -> str:
+    """将完整简历紧凑序列化为 JSON，使 AI 助手能看见全部模块/条目/要点 ID。"""
+    payload = {
+        "basics": {
+            "name": doc.basics.name,
+            "target_role": doc.basics.target_role,
+            "location": doc.basics.location,
+            "status_line": doc.basics.status_line,
+            "tagline": doc.basics.tagline,
+        },
+        "modules": [
+            {
+                "id": m.id,
+                "type": m.type,
+                "title": m.title,
+                "visible": m.visible,
+                "content": m.content[:300] if m.content else "",
+                "items": [
+                    {
+                        "id": it.id,
+                        "title": it.title or it.school or it.category,
+                        "role": it.role or it.major,
+                        "summary": it.summary[:200] if it.summary else "",
+                        "skills_text": it.skills_text[:200] if it.skills_text else "",
+                        "bullets": [{"id": b.id, "text": b.text} for b in it.bullets],
+                    }
+                    for it in m.items
+                    if not it.hidden
+                ],
+            }
+            for m in doc.modules
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False)[:10000]
+
+
+def _validate_and_sanitize_ops(doc: ResumeDocument, raw_patches: Any) -> list[dict[str, Any]]:
+    """校验大模型返回的编辑补丁 ID 真实存在，并强制通过反 AI 扫描味净化。"""
+    if not isinstance(raw_patches, list):
+        return []
+    ops: list[dict[str, Any]] = []
+    mod_map = {m.id: m for m in doc.modules}
+
+    for p in raw_patches[:6]:
+        if not isinstance(p, dict):
+            continue
+        op = str(p.get("op") or "").strip()
+        suggested_raw = str(p.get("suggested_text") or "").strip()
+        if not suggested_raw:
+            continue
+        suggested, notes = sanitize_resume_bullet(suggested_raw)
+        reason = str(p.get("reason") or "").strip() or ("；".join(notes[:2]) or "AI 优化建议")
+        op_id = f"op_{uuid.uuid4().hex[:6]}"
+
+        if op == "update_basics":
+            field = str(p.get("field") or "target_role")
+            if field not in ("target_role", "status_line", "tagline"):
+                continue
+            orig = getattr(doc.basics, field, "") or ""
+            if suggested == orig:
+                continue
+            label_map = {"target_role": "求职意向", "status_line": "状态说明", "tagline": "个人标语"}
+            ops.append(
+                {
+                    "id": op_id,
+                    "op": "update_basics",
+                    "field": field,
+                    "label": str(p.get("label") or label_map[field]),
+                    "original_text": orig,
+                    "suggested_text": suggested,
+                    "reason": reason,
+                }
+            )
+            continue
+
+        mid = str(p.get("module_id") or "")
+        mod = mod_map.get(mid)
+        if not mod:
+            continue
+
+        if op == "update_module_content":
+            if suggested == mod.content:
+                continue
+            ops.append(
+                {
+                    "id": op_id,
+                    "op": "update_module_content",
+                    "module_id": mod.id,
+                    "label": str(p.get("label") or f"{mod.title} 正文"),
+                    "original_text": mod.content,
+                    "suggested_text": suggested,
+                    "reason": reason,
+                }
+            )
+            continue
+
+        eid = str(p.get("entry_id") or "")
+        entry = next((it for it in mod.items if it.id == eid), None)
+        if not entry:
+            continue
+
+        if op == "update_entry_summary":
+            if suggested == entry.summary:
+                continue
+            ops.append(
+                {
+                    "id": op_id,
+                    "op": "update_entry_summary",
+                    "module_id": mod.id,
+                    "entry_id": entry.id,
+                    "label": str(p.get("label") or f"{entry.title} 简介"),
+                    "original_text": entry.summary,
+                    "suggested_text": suggested,
+                    "reason": reason,
+                }
+            )
+        elif op == "add_bullet":
+            ops.append(
+                {
+                    "id": op_id,
+                    "op": "add_bullet",
+                    "module_id": mod.id,
+                    "entry_id": entry.id,
+                    "label": str(p.get("label") or f"{entry.title} · 新增要点"),
+                    "original_text": "",
+                    "suggested_text": suggested,
+                    "reason": reason,
+                }
+            )
+        elif op == "update_bullet":
+            bid = str(p.get("bullet_id") or "")
+            bullet = next((b for b in entry.bullets if b.id == bid), None)
+            if not bullet or suggested == bullet.text:
+                continue
+            ops.append(
+                {
+                    "id": op_id,
+                    "op": "update_bullet",
+                    "module_id": mod.id,
+                    "entry_id": entry.id,
+                    "bullet_id": bullet.id,
+                    "label": str(p.get("label") or f"{entry.title} · 要点"),
+                    "original_text": bullet.text,
+                    "suggested_text": suggested,
+                    "reason": reason,
+                }
+            )
+    return ops
+
+
+def _deterministic_edit_ops(doc: ResumeDocument, message: str) -> tuple[list[dict[str, Any]], str]:
+    """未配置文本 LLM 时的结构化编辑补丁兜底引擎。"""
+    ops: list[dict[str, Any]] = []
+
+    # 1. 识别「把求职意向改成 XXX」
+    rm = _TARGET_ROLE_CMD_RE.search(message)
+    if rm:
+        new_role = rm.group(1).strip()
+        ops.append(
+            {
+                "id": f"op_{uuid.uuid4().hex[:6]}",
+                "op": "update_basics",
+                "field": "target_role",
+                "label": "求职意向",
+                "original_text": doc.basics.target_role,
+                "suggested_text": new_role,
+                "reason": "按你的指令更新求职意向",
+            }
+        )
+        return ops, f"已为你生成求职意向修改预览：**{doc.basics.target_role or '（空）'}** → **{new_role}**，点击下方「采纳」即可生效。"
+
+    # 2. 识别「精简 / 压缩」请求
+    wants_compress = any(k in message for k in ("精简", "压缩", "太长", "瘦身", "一页"))
+    if wants_compress:
+        for mod in doc.modules:
+            if not mod.visible:
+                continue
+            for it in mod.items:
+                for b in it.bullets:
+                    if len(b.text) < 42:
+                        continue
+                    comp = _deterministic_rewrite(b.text, "compress")
+                    comp, _ = sanitize_resume_bullet(comp)
+                    if comp == b.text:
+                        comp = re.sub(r"（[^）]{1,12}）", "", comp).strip()
+                    if comp != b.text and len(comp) < len(b.text):
+                        ops.append(
+                            {
+                                "id": f"op_{uuid.uuid4().hex[:6]}",
+                                "op": "update_bullet",
+                                "module_id": mod.id,
+                                "entry_id": it.id,
+                                "bullet_id": b.id,
+                                "label": f"{it.title} · 精简要点",
+                                "original_text": b.text,
+                                "suggested_text": comp,
+                                "reason": f"约精简 {len(b.text) - len(comp)} 字符，保留核心数字与技术词",
+                            }
+                        )
+                        if len(ops) >= 3:
+                            break
+                if len(ops) >= 3:
+                    break
+            if len(ops) >= 3:
+                break
+        if ops:
+            return ops, f"已定位 **{len(ops)}** 条偏长要点并生成精简建议，点击「全部采纳」即可一键瘦身。"
+
+    # 3. 通用去套话/源码泄漏净化
+    for mod in doc.modules:
+        if not mod.visible:
+            continue
+        for it in mod.items:
+            for b in it.bullets:
+                b_issues = lint_text(b.text)
+                if any(i.category in ("code_leak", "inflated_metric", "ai_buzzword") for i in b_issues):
+                    sanitized, notes = sanitize_resume_bullet(b.text)
+                    if sanitized != b.text:
+                        ops.append(
+                            {
+                                "id": f"op_{uuid.uuid4().hex[:6]}",
+                                "op": "update_bullet",
+                                "module_id": mod.id,
+                                "entry_id": it.id,
+                                "bullet_id": b.id,
+                                "label": f"{it.title} · 优化表述",
+                                "original_text": b.text,
+                                "suggested_text": sanitized,
+                                "reason": "；".join(notes[:2]) or "去除套话或内部源码痕迹",
+                            }
+                        )
+                        if len(ops) >= 3:
+                            break
+    if ops:
+        return ops, f"已为你扫描并生成 **{len(ops)}** 条表达优化建议。"
+    return [], "当前未配置外部文本模型，已检查全部内容暂未发现明显套话或可压缩句式。你可以在「设置」中接入 DeepSeek / OpenAI / 本地 Ollama 解锁任意自然语言改写。"
+
+
 def _extract_repo_request(message: str) -> tuple[str, str] | None:
     """从自然语言消息中识别仓库来源（返回 (provider, target) 或 ('existing', '')）。"""
     text = (message or "").strip()
@@ -377,70 +624,98 @@ def iter_copilot_chat_sse(
     ]
     yield _sse("evidence_citation", {"citations": citations, "lint_score": lint.score})
 
-    # 2. 构造诊断与回答文本
-    reply = ""
+    # 2. 全文感知改简历 Agent + 真流式回答
     llm = LlmClient(db)
+    resume_snapshot = _serialize_resume_for_llm(doc)
+    wants_edit = bool(_EDIT_INTENT_RE.search(req.message))
+
+    if wants_edit:
+        ops: list[dict[str, Any]] = []
+        reply = ""
+        if llm.is_text_configured():
+            parsed = llm.chat_json(
+                "你是 RepoCV 资深简历修改 Agent。你能看到用户完整简历 JSON 摘要与绑定事实。\n"
+                "严格禁令：严禁捏造原文没有的数字/公司/学校/指标；严禁出现 .py/.json 等文件名、内部函数名、小样本 100% 或「赋能/闭环/护栏/多维/底座」黑话。\n"
+                "输出严格 JSON：\n"
+                '{"reply":"简明说明改了什么","patches":[{"op":"update_bullet|add_bullet|update_basics|update_module_content|update_entry_summary",'
+                '"field":"target_role|status_line|tagline（仅 update_basics）","module_id":"","entry_id":"","bullet_id":"",'
+                '"label":"展示标题","suggested_text":"修改后的内容","reason":"修改理由"}]}。'
+                "注意：module_id / entry_id / bullet_id 必须严格来自输入简历摘要。",
+                f"当前简历结构与内容：\n{resume_snapshot}\n\n"
+                f"体检问题：{'; '.join(f'{i.matched_text}:{i.message}' for i in lint.issues[:6]) or '无'}\n"
+                f"已绑定事实：{', '.join(f.title for f in facts[:6]) or '暂无'}\n\n"
+                f"用户指令：{req.message}",
+                temperature=0.25,
+            )
+            if isinstance(parsed, dict):
+                reply = str(parsed.get("reply") or "").strip()
+                raw_patches = parsed.get("patches") or []
+                ops = _validate_and_sanitize_ops(doc, raw_patches)
+
+        if not ops:
+            ops, fallback_reply = _deterministic_edit_ops(doc, req.message)
+            if not reply:
+                reply = fallback_reply
+
+        if not reply:
+            reply = f"已完成分析并为你生成 **{len(ops)}** 项可直接采纳的修改建议（支持逐条或一键全部采纳，并可 **Ctrl+Z** 撤销）。"
+
+        for idx in range(0, len(reply), 16):
+            yield _sse("token", {"delta": reply[idx : idx + 16]})
+
+        if ops:
+            yield _sse("patch_batch", {"ops": ops})
+        yield _sse("done", {"status": "completed"})
+        return
+
+    # 非编辑类提问：已配置模型时走真正逐 token 流式输出
     if llm.is_text_configured():
-        summary_lines = [
-            f"当前简历：{resume_row.title}（目标 {resume_row.target_pages} 页，体检分 {lint.score}，待确认 {lint.unconfirmed_count} 处）",
-            f"主要问题：{'; '.join(f'{i.matched_text}:{i.message}' for i in lint.issues[:5]) or '无明显问题'}",
-            f"已绑定事实来源：{', '.join(f.title for f in facts[:5]) or '暂无'}",
+        history_msgs = [
+            {"role": m.role, "content": m.content}
+            for m in req.history[-6:]
+            if m.role in ("user", "assistant") and m.content.strip()
         ]
-        parsed = llm.chat_json(
-            "你是 RepoCV 简历助手。结合用户问题与体检上下文，给出简明务实的修改建议，禁止浮夸词汇与编造数字。"
-            '输出 JSON：{"reply":"..."}。',
-            "\n".join(summary_lines) + f"\n\n用户提问：{req.message}",
-            temperature=0.3,
-        )
-        if parsed and isinstance(parsed.get("reply"), str):
-            reply = parsed["reply"].strip()
-
-    if not reply:
-        lines = [
-            f"已完成当前简历检查（内容分 **{lint.score} 分**）：",
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "你是 RepoCV 简历助手。你能看到用户完整简历内容与体检状态。给出简洁务实、工程向的中文建议，"
+                    "禁止编造数字，禁止出现「赋能/闭环/护栏/多维/底座」等黑话。"
+                ),
+            },
+            *history_msgs,
+            {
+                "role": "user",
+                "content": (
+                    f"【当前简历】\n{resume_snapshot}\n"
+                    f"【体检分】{lint.score}，待确认 {lint.unconfirmed_count} 处\n"
+                    f"【问题】{'; '.join(f'{i.matched_text}:{i.message}' for i in lint.issues[:5]) or '无'}\n\n"
+                    f"我的问题：{req.message}"
+                ),
+            },
         ]
-        if lint.unconfirmed_count > 0:
-            lines.append(f"• 发现 **{lint.unconfirmed_count} 处【待确认】** 占位指标，正式导出 PDF 前请核实或改为定性表述。")
-        warns = [i for i in lint.issues if i.severity == "warning"]
-        if warns:
-            lines.append(f"• 检出 **{len(warns)} 处** 表达风险（如「{warns[0].matched_text}」）：{warns[0].suggestion}")
-        if not warns and lint.unconfirmed_count == 0:
-            lines.append("• 当前内容干净无套话与源码泄漏，建议进一步结合目标岗位 JD 检查关键词覆盖。")
-        q_low = req.message.lower()
-        if any(k in q_low for k in ("一页", "压", "长", "溢出")):
-            lines.append("• 可点击上方「排版检查 → 自动微调排版间距」，或使用「查找可精简句子」来压缩篇幅。")
-        if citations:
-            lines.append(f"• 本次核验参考了：{ '、'.join(c['title'] for c in citations[:3]) }。")
-        reply = "\n".join(lines)
+        streamed_any = False
+        for delta in llm.stream_chat(messages, temperature=0.3):
+            streamed_any = True
+            yield _sse("token", {"delta": delta})
+        if streamed_any:
+            yield _sse("done", {"status": "completed"})
+            return
 
-    # 分块模拟流式吐字体验
-    chunk_size = 14
-    for idx in range(0, len(reply), chunk_size):
-        yield _sse("token", {"delta": reply[idx : idx + chunk_size]})
-
-    # 3. 若检出可自动净化的警告或孤字长句，推送 1 条一键采纳补丁
-    for mod in doc.modules:
-        if not mod.visible:
-            continue
-        for it in mod.items:
-            for b in it.bullets:
-                b_issues = lint_text(b.text)
-                if any(i.category in ("code_leak", "inflated_metric", "ai_buzzword") for i in b_issues):
-                    sanitized, notes = sanitize_resume_bullet(b.text)
-                    if sanitized != b.text:
-                        yield _sse(
-                            "patch_proposal",
-                            {
-                                "id": f"patch_{uuid.uuid4().hex[:6]}",
-                                "module_id": mod.id,
-                                "entry_id": it.id,
-                                "bullet_id": b.id,
-                                "original_text": b.text,
-                                "suggested_text": sanitized,
-                                "reason": "；".join(notes[:2]) or "去除汇报套话或内部源码痕迹",
-                            },
-                        )
-                        yield _sse("done", {"status": "completed"})
-                        return
-
+    lines = [f"已完成当前简历检查（内容分 **{lint.score} 分**）："]
+    if lint.unconfirmed_count > 0:
+        lines.append(f"• 发现 **{lint.unconfirmed_count} 处【待确认】** 占位指标，正式导出 PDF 前请核实或改为定性表述。")
+    warns = [i for i in lint.issues if i.severity == "warning"]
+    if warns:
+        lines.append(f"• 检出 **{len(warns)} 处** 表达风险（如「{warns[0].matched_text}」）：{warns[0].suggestion}")
+    if not warns and lint.unconfirmed_count == 0:
+        lines.append("• 当前内容干净无套话与源码泄漏，建议进一步结合目标岗位 JD 检查关键词覆盖。")
+    q_low = req.message.lower()
+    if any(k in q_low for k in ("一页", "压", "长", "溢出")):
+        lines.append("• 可点击上方「排版检查 → 自动微调排版间距」，或直接说「精简冗长要点」让我批量生成压缩建议。")
+    if citations:
+        lines.append(f"• 本次核验参考了：{'、'.join(c['title'] for c in citations[:3])}。")
+    reply = "\n".join(lines)
+    for idx in range(0, len(reply), 16):
+        yield _sse("token", {"delta": reply[idx : idx + 16]})
     yield _sse("done", {"status": "completed"})
