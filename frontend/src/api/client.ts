@@ -286,10 +286,14 @@ export const api = {
     }
     return await res.text();
   },
-  recognizeTemplateStyle: async (file: File): Promise<TemplateRecognizeResponse> => {
+  recognizeTemplateStyle: async (
+    file: File,
+    forceRefresh = false
+  ): Promise<TemplateRecognizeResponse> => {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/api/v1/templates/recognize-style", {
+    const suffix = forceRefresh ? "?force_refresh=true" : "";
+    const res = await fetch(`/api/v1/templates/recognize-style${suffix}`, {
       method: "POST",
       body: form,
     });

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   Eye,
@@ -38,6 +38,7 @@ export const CanvasStage: React.FC = () => {
   const updateDocument = useResumeStore((s) => s.updateDocument);
   const resizeInlineImage = useResumeStore((s) => s.resizeInlineImage);
   const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
+  const setBasicsMetaWidth = useResumeStore((s) => s.setBasicsMetaWidth);
   const privacyMode = useWorkbenchStore((s) => s.privacyMode);
   const privacyMaskIdentity = useWorkbenchStore((s) => s.privacyMaskIdentity);
   const togglePrivacyMode = useWorkbenchStore((s) => s.togglePrivacyMode);
@@ -45,11 +46,52 @@ export const CanvasStage: React.FC = () => {
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const [autoFit, setAutoFit] = useState(true);
+  const [breakSpacers, setBreakSpacers] = useState<Record<string, number>>({});
+  const zoomRef = useRef(canvasZoom);
+  zoomRef.current = canvasZoom;
+
+  const hasDoc = Boolean(doc);
+  useEffect(() => {
+    if (!autoFit || !hasDoc) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const fit = () => {
+      const w = el.clientWidth;
+      if (w < 120) return;
+      // 210mm ≈ 794px (96dpi)，留 48px 呼吸边距避免横向裁切
+      const ideal = Math.max(0.5, Math.min(1.1, (w - 48) / 794));
+      if (Math.abs(ideal - zoomRef.current) > 0.015) {
+        setCanvasZoom(ideal);
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [autoFit, setCanvasZoom, hasDoc]);
 
   const displayDoc = useMemo(() => {
     if (!doc) return null;
     return privacyMode ? maskResumeDocument(doc, privacyMaskIdentity) : doc;
   }, [doc, privacyMode, privacyMaskIdentity]);
+
+  const breakSignature = useMemo(() => {
+    if (!displayDoc) return "";
+    const s = displayDoc.style;
+    const modsSig = displayDoc.modules
+      .filter((m) => m.visible)
+      .sort((a, b) => a.order - b.order)
+      .map((m) => {
+        const itemsSig = m.items
+          .filter((it) => !it.hidden && it.page_break_before)
+          .map((it) => it.id)
+          .join(",");
+        return `${m.id}:${m.page_break_before ? 1 : 0}:${itemsSig}`;
+      })
+      .join("|");
+    return `${s.template_id}:${s.layout_mode || "template"}:${s.font_size_pt}:${s.line_height}:${s.margin_top_mm}:${s.margin_bottom_mm}:${s.section_gap_px}:${s.entry_gap_px}#${modsSig}`;
+  }, [displayDoc]);
 
   const handleInlineEdit = (target: InlineEditTarget, value: string) => {
     if (privacyMode) return;
@@ -91,10 +133,11 @@ export const CanvasStage: React.FC = () => {
       : "text-amber-700 bg-amber-50 border-amber-200";
 
   const handleFitWidth = () => {
+    setAutoFit(true);
     const stageWidth = stageRef.current?.clientWidth || 900;
     // 210mm ≈ 793.7px (at 96dpi)
-    const ideal = (stageWidth - 64) / 794;
-    setCanvasZoom(Math.max(0.55, Math.min(1.15, ideal)));
+    const ideal = (stageWidth - 48) / 794;
+    setCanvasZoom(Math.max(0.5, Math.min(1.1, ideal)));
   };
 
   return (
@@ -207,7 +250,10 @@ export const CanvasStage: React.FC = () => {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => setCanvasZoom(canvasZoom - 0.1)}
+            onClick={() => {
+              setAutoFit(false);
+              setCanvasZoom(canvasZoom - 0.1);
+            }}
             className="rounded p-1 text-slate-600 hover:bg-slate-100"
             title="缩小画布"
           >
@@ -218,7 +264,10 @@ export const CanvasStage: React.FC = () => {
           </span>
           <button
             type="button"
-            onClick={() => setCanvasZoom(canvasZoom + 0.1)}
+            onClick={() => {
+              setAutoFit(false);
+              setCanvasZoom(canvasZoom + 0.1);
+            }}
             className="rounded p-1 text-slate-600 hover:bg-slate-100"
             title="放大画布"
           >
@@ -226,9 +275,14 @@ export const CanvasStage: React.FC = () => {
           </button>
           <button
             type="button"
+            data-testid="canvas-fit-width-btn"
             onClick={handleFitWidth}
-            className="ml-1 inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
-            title="自适应宽度"
+            className={`ml-1 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+              autoFit
+                ? "border-[#0f6eb4]/40 bg-sky-50 text-[#0f6eb4]"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+            title="自动适应中间画布宽度"
           >
             <Maximize2 className="h-3 w-3" />
             适宽
@@ -279,6 +333,8 @@ export const CanvasStage: React.FC = () => {
             pageRef={pageRef}
             targetPages={targetPages}
             pageCount={metrics.pageCount}
+            breakSignature={breakSignature}
+            onBreakSpacersChange={setBreakSpacers}
             onMetricsChange={setMetrics}
           />
 
@@ -310,6 +366,7 @@ export const CanvasStage: React.FC = () => {
                         }
                         pageRef={pageIdx === 0 ? pageRef : undefined}
                         minPages={metrics.pageCount}
+                        breakSpacers={breakSpacers}
                         embedded
                         canvasZoom={canvasZoom}
                         onResizePhotoScale={
@@ -317,6 +374,7 @@ export const CanvasStage: React.FC = () => {
                         }
                         onResizeInlineImage={privacyMode ? undefined : resizeInlineImage}
                         onReorderMeta={privacyMode ? undefined : reorderBasicsMeta}
+                        onResizeMetaWidth={privacyMode ? undefined : setBasicsMetaWidth}
                         onInlineEdit={privacyMode ? undefined : handleInlineEdit}
                       />
                     </div>

@@ -69,7 +69,22 @@ export function buildStyleVars(style: StyleConfig): CSSProperties {
     "--rc-section-gap": `${style.section_gap_px}px`,
     "--rc-entry-gap": `${style.entry_gap_px}px`,
     "--rc-photo-scale": String(style.photo_scale ?? 1),
+    "--rc-sidebar-width": `${style.sidebar_width_pct ?? 32}%`,
   } as CSSProperties;
+}
+
+export function resolveEffectiveLayout(
+  style: StyleConfig,
+  meta: TemplateMeta
+): "single" | "sidebar" | "banner_two_col" | "timeline_split" {
+  if (style.layout_mode && style.layout_mode !== "template") {
+    return style.layout_mode;
+  }
+  const tplLayout = meta.default_style?.layout_mode;
+  if (tplLayout && tplLayout !== "template") {
+    return tplLayout;
+  }
+  return meta.layout === "sidebar" ? "sidebar" : "single";
 }
 
 export function getTemplateMeta(templateId: TemplateId, pool?: TemplateMeta[]): TemplateMeta {

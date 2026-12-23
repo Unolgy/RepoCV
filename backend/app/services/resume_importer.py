@@ -20,7 +20,22 @@ from app.schemas.resume import (
     ResumeLink,
     ResumeModule,
 )
+from app.services.ai_cache import build_cache_key, get_cached_result, set_cached_result
 from app.services.llm_client import LlmClient
+
+_CACHE_VERSION = "v2"
+_INDENT_BULLET_RE = re.compile(r"^([ \t]*)(?:[-*•◦▸▪–]|\(\d+\)|[①-⑩]|\d+[.)、])\s+(.*)$")
+_PLAIN_BULLET_RE = re.compile(r"^(?:[-*•◦▸▪–]|\(\d+\)|[①-⑩]|\d+[.)、])\s*")
+
+
+def _detect_bullet_indent(raw_line: str) -> tuple[bool, int, str]:
+    """保留行首缩进检测要点层级（2 空格或 1 Tab = 二级，4 空格或 2 Tab = 三级）。"""
+    m = _INDENT_BULLET_RE.match(raw_line)
+    if not m:
+        return False, 0, raw_line.strip()
+    ws = m.group(1).replace("\t", "  ")
+    indent = 2 if len(ws) >= 4 else (1 if len(ws) >= 2 else 0)
+    return True, indent, m.group(2).strip()
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?:\+?86[- ]?)?(1[3-9]\d[- ]?\d{4}[- ]?\d{4})")
@@ -103,21 +118,22 @@ def _match_section_header(line: str) -> tuple[ModuleType, str] | None:
 
 
 def _heuristic_parse(raw_text: str) -> ResumeDocument:
-    """无 LLM 时的确定性高兼容简历解析器（支持 Markdown 与常见 PDF/Word 行结构）。"""
+    """无 LLM 时的确定性高兼容简历解析器（保留多级 Markdown 要点缩进层级）。"""
     lines = [ln.rstrip() for ln in raw_text.splitlines()]
-    non_empty = [ln.strip() for ln in lines if ln.strip()]
+    non_empty = [ln for ln in lines if ln.strip()]
 
     # 提取顶部基础信息
     header_lines: list[str] = []
     body_start_idx = len(non_empty)
     for i, ln in enumerate(non_empty):
-        if i > 0 and _match_section_header(ln):
+        st = ln.strip()
+        if i > 0 and _match_section_header(st):
             body_start_idx = i
             break
-        if ln.startswith("## "):
+        if st.startswith("## "):
             body_start_idx = i
             break
-        header_lines.append(ln)
+        header_lines.append(st)
 
     header_blob = "\n".join(header_lines)
     name = ""
@@ -177,9 +193,10 @@ def _heuristic_parse(raw_text: str) -> ResumeDocument:
     cur_title = ""
     cur_lines: list[str] = []
 
-    for ln in non_empty[body_start_idx:]:
-        matched = _match_section_header(ln)
-        if matched and (ln.startswith("#") or len(ln) <= 16):
+    for raw_ln in non_empty[body_start_idx:]:
+        st = raw_ln.strip()
+        matched = _match_section_header(st)
+        if matched and (st.startswith("#") or len(st) <= 16):
             if cur_type is not None:
                 sections.append((cur_type, cur_title, cur_lines))
             cur_type, cur_title = matched
@@ -187,7 +204,7 @@ def _heuristic_parse(raw_text: str) -> ResumeDocument:
             continue
         if cur_type is None:
             cur_type, cur_title = "summary", "个人简介"
-        cur_lines.append(ln)
+        cur_lines.append(raw_ln)
 
     if cur_type is not None:
         sections.append((cur_type, cur_title, cur_lines))
@@ -280,11 +297,12 @@ def _heuristic_parse(raw_text: str) -> ResumeDocument:
             modules.append(ResumeModule(id=mod_id, type=m_type, title=m_title, visible=True, order=order, items=items))
             continue
 
-        # 经历 / 工作 / 项目 / 校园
+        # 经历 / 工作 / 项目 / 校园（保留多级缩进）
         items = []
         cur_item: ResumeEntryItem | None = None
-        for ln in sec_lines:
-            is_bullet = bool(re.match(r"^[-*•]\s*", ln))
+        for raw_ln in sec_lines:
+            ln = raw_ln.strip()
+            is_bullet, indent_lvl, bullet_text = _detect_bullet_indent(raw_ln)
             is_heading = ln.startswith("###")
             if is_heading or (not is_bullet and _DATE_RANGE_RE.search(ln) and (cur_item is None or not ln.startswith(("角色", "仓库", "链接")))):
                 clean = re.sub(r"^###?\s*", "", ln).strip()
@@ -300,7 +318,7 @@ def _heuristic_parse(raw_text: str) -> ResumeDocument:
                 )
                 items.append(cur_item)
             elif cur_item is not None:
-                clean = re.sub(r"^[-*•]\s*", "", ln).strip()
+                clean = bullet_text if is_bullet else _PLAIN_BULLET_RE.sub("", ln).strip()
                 if not clean:
                     continue
                 if not is_bullet and (clean.startswith(("角色：", "角色:")) or "仓库：" in clean or "github.com" in clean.lower()):
@@ -313,12 +331,12 @@ def _heuristic_parse(raw_text: str) -> ResumeDocument:
                         cur_item.link_url = f"https://{um.group(1)}"
                     continue
                 cur_item.bullets.append(
-                    BulletItem(id=f"b_{uuid.uuid4().hex[:6]}", text=clean)
+                    BulletItem(id=f"b_{uuid.uuid4().hex[:6]}", text=clean, indent=indent_lvl)
                 )
             else:
                 cur_item = ResumeEntryItem(
                     id=f"it_{uuid.uuid4().hex[:6]}",
-                    title=re.sub(r"^[-*•]\s*", "", ln).strip()[:60],
+                    title=_PLAIN_BULLET_RE.sub("", ln).strip()[:60],
                 )
                 items.append(cur_item)
 
@@ -335,7 +353,7 @@ def _llm_parse(llm: LlmClient, raw_text: str) -> ResumeDocument | None:
         '"modules":[{"type":"summary|education|skills|experience|work|projects|campus|awards|certifications|hobbies|custom",'
         '"title":"模块中文标题","content":"纯文本模块内容","items":[{"title":"","role":"","date_range":"","school":"","major":"","degree":"","detail":"","category":"","skills_text":"","link_display":"","link_url":"","summary":"","bullets":["要点1","要点2"]}]}]}'
     )
-    parsed = llm.chat_json(system_prompt, raw_text[:14000], temperature=0.1)
+    parsed = llm.chat_json(system_prompt, raw_text[:14000], temperature=0.0)
     if not parsed or not isinstance(parsed.get("modules"), list):
         return None
     try:
@@ -414,13 +432,65 @@ def _llm_parse(llm: LlmClient, raw_text: str) -> ResumeDocument | None:
         return None
 
 
-def parse_resume_file(db: Session, *, file_name: str, raw: bytes) -> dict[str, Any]:
-    """解析上传的 PDF / DOCX / Markdown / TXT 旧简历为完整 ResumeDocument。"""
+def _vlm_ocr_scanned_pdf(llm: LlmClient, raw: bytes) -> str:
+    """对扫描图片型 PDF 渲染前 2 页并通过视觉模型提取文本。"""
+    if not llm.is_vision_configured():
+        return ""
+    try:
+        import pymupdf
+    except ImportError:
+        import fitz as pymupdf  # type: ignore
+
+    pdf = pymupdf.open(stream=raw, filetype="pdf")
+    chunks: list[str] = []
+    try:
+        for i in range(min(2, pdf.page_count)):
+            pix = pdf[i].get_pixmap(dpi=130, alpha=False)
+            png_bytes = pix.tobytes("png")
+            res = llm.vision_json(
+                '你是简历 OCR 提取助手。忠实转录图片里的全部文字，保持章节标题与要点层级缩进（子要点前加两个空格）。只输出 JSON：{"text":"..."}。',
+                f"转录第 {i + 1} 页简历全文。",
+                png_bytes,
+                mime_type="image/png",
+                temperature=0.0,
+            )
+            if isinstance(res, dict) and str(res.get("text") or "").strip():
+                chunks.append(str(res["text"]).strip())
+    finally:
+        pdf.close()
+    return "\n\n".join(chunks).strip()
+
+
+def parse_resume_file(
+    db: Session,
+    *,
+    file_name: str,
+    raw: bytes,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """解析上传的 PDF / DOCX / Markdown / TXT 旧简历为完整 ResumeDocument（含 SQLite 缓存）。"""
+    llm = LlmClient(db)
+    sig = f"{llm.text_model_signature()}|{llm.vision_model_signature()}"
+    cache_key = build_cache_key("resume_import", raw, sig, _CACHE_VERSION)
+
+    if not force_refresh:
+        cached_payload = get_cached_result(db, cache_key)
+        if cached_payload is not None and isinstance(cached_payload.get("document"), dict):
+            cached_payload["cached"] = True
+            return cached_payload
+
     raw_text, warnings = _extract_raw_text(file_name, raw)
+    ext = Path(file_name).suffix.lower()
+    if len(raw_text.strip()) < 30 and ext == ".pdf" and llm.is_vision_configured():
+        ocr_text = _vlm_ocr_scanned_pdf(llm, raw)
+        if ocr_text:
+            raw_text = ocr_text
+            warnings = [w for w in warnings if "扫描图片型 PDF" not in w]
+            warnings.append("已自动使用视觉模型识别扫描版 PDF 文字。")
+
     if not raw_text.strip():
         raise ValueError("未能从文件中提取到有效文字内容。")
 
-    llm = LlmClient(db)
     parse_mode = "heuristic"
     doc: ResumeDocument | None = None
     if llm.is_text_configured():
@@ -433,9 +503,10 @@ def parse_resume_file(db: Session, *, file_name: str, raw: bytes) -> dict[str, A
     entry_count = sum(len(m.items) for m in doc.modules)
     bullet_count = sum(len(it.bullets) for m in doc.modules for it in m.items)
 
-    return {
+    result = {
         "document": doc.model_dump(),
         "parse_mode": parse_mode,
+        "cached": False,
         "summary": {
             "name": doc.basics.name,
             "target_role": doc.basics.target_role,
@@ -445,3 +516,11 @@ def parse_resume_file(db: Session, *, file_name: str, raw: bytes) -> dict[str, A
         },
         "warnings": warnings,
     }
+    set_cached_result(
+        db,
+        cache_key,
+        task_type="resume_import",
+        model_signature=sig,
+        payload=result,
+    )
+    return result

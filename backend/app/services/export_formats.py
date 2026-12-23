@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from app.schemas.resume import ResumeDocument, ResumeEntryItem
+from app.services.renderer import resolve_bullet_markers
 
 _INLINE_HTML_TAG_RE = re.compile(r"</?(?:u|sup|sub|span|em|strong|b|i)(?:\s+[^>]*)?>", re.IGNORECASE)
 _INLINE_IMG_RE = re.compile(r"!\[([^\]]*)\]\([^)]+\)")
@@ -182,12 +183,22 @@ def export_resume_to_markdown(
                     lines.append(f"链接：{item.link_display.strip()}")
                 if item.detail and item.detail.strip():
                     lines.append(_clean_md_inline(item.detail))
+                clean_tags = [t.strip() for t in (item.tech_tags or []) if t.strip()]
+                if clean_tags:
+                    lines.append("技术栈：" + " · ".join(clean_tags))
                 if item.summary and item.summary.strip():
                     lines.append(_clean_md_inline(item.summary))
-                for bullet in item.bullets:
+                visible_bullets = [bl for bl in item.bullets if _clean_md_inline(bl.text)]
+                resolved_markers = resolve_bullet_markers(
+                    visible_bullets, target.style.bullet_level_markers, item.bullets_style
+                )
+                for bullet, (m_text, _wide, eff) in zip(visible_bullets, resolved_markers, strict=False):
                     clean_b = _clean_md_inline(bullet.text)
-                    if clean_b:
-                        lines.append(f"- {clean_b}")
+                    indent_lvl = 2 if bullet.indent == 2 else (1 if bullet.indent == 1 else 0)
+                    if eff in ("number", "paren_num", "circled_num", "alpha") and m_text:
+                        lines.append(f"{'  ' * indent_lvl}{m_text} {clean_b}")
+                    else:
+                        lines.append(f"{'  ' * indent_lvl}- {clean_b}")
         elif mod.content and mod.content.strip():
             lines.append("")
             for raw_line in mod.content.replace("\r\n", "\n").split("\n"):
@@ -395,22 +406,42 @@ def export_resume_to_docx(
                     dp.paragraph_format.space_after = Pt(1.5)
                     _append_rich_runs(dp, item.detail, font_size_pt=body_pt)
 
+                clean_tags = [t.strip() for t in (item.tech_tags or []) if t.strip()]
+                if clean_tags:
+                    tgp = word.add_paragraph()
+                    tgp.paragraph_format.space_after = Pt(1.5)
+                    tgr = tgp.add_run("技术栈：" + " · ".join(clean_tags))
+                    tgr.font.size = Pt(body_pt - 0.6)
+                    tgr.font.color.rgb = RGBColor(*accent_rgb)
+                    tgr.font.name = "Microsoft YaHei"
+
                 if item.summary and item.summary.strip():
                     sp = word.add_paragraph()
                     sp.paragraph_format.space_after = Pt(1.5)
                     _append_rich_runs(sp, item.summary, font_size_pt=body_pt)
 
-                for bullet in item.bullets:
+                visible_bullets = [bl for bl in item.bullets if bl.text.strip()]
+                resolved_markers = resolve_bullet_markers(
+                    visible_bullets, target.style.bullet_level_markers, item.bullets_style
+                )
+                for bullet, (m_text, _wide, _eff) in zip(visible_bullets, resolved_markers, strict=False):
                     text = bullet.text.strip()
-                    if not text:
-                        continue
+                    indent_lvl = 2 if bullet.indent == 2 else (1 if bullet.indent == 1 else 0)
                     bp = word.add_paragraph()
-                    bp.paragraph_format.left_indent = Mm(4.5)
+                    bp.paragraph_format.left_indent = Mm(4.5 + indent_lvl * 5.0)
                     bp.paragraph_format.space_after = Pt(1.5)
-                    dot = bp.add_run("• ")
-                    dot.bold = True
-                    dot.font.size = Pt(body_pt)
-                    dot.font.color.rgb = RGBColor(*accent_rgb)
+                    if m_text is None:
+                        fallback_symbol = "–" if indent_lvl == 2 else ("◦" if indent_lvl == 1 else "•")
+                        marker_prefix = f"{fallback_symbol} "
+                    elif m_text == "":
+                        marker_prefix = ""
+                    else:
+                        marker_prefix = f"{m_text} "
+                    if marker_prefix:
+                        dot = bp.add_run(marker_prefix)
+                        dot.bold = indent_lvl == 0
+                        dot.font.size = Pt(body_pt)
+                        dot.font.color.rgb = RGBColor(*accent_rgb)
                     _append_rich_runs(bp, text, font_size_pt=body_pt)
         elif mod.content and mod.content.strip():
             for raw_line in mod.content.replace("\r\n", "\n").split("\n"):

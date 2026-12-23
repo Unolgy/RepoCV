@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -34,6 +35,32 @@ router = APIRouter(prefix="/api/v1", tags=["templates"])
 def _safe_filename(name: str, ext: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|]+', "_", name).strip() or "resume"
     return f"{cleaned[:60]}.{ext}"
+
+
+def _cleanup_old_exports(max_keep: int = 30, max_age_hours: int = 24) -> None:
+    """自动清理过期或超出保留上限的临时导出文件，避免 data/exports 目录膨胀。"""
+    try:
+        files = [p for p in config.exports_dir.iterdir() if p.is_file()]
+    except OSError:
+        return
+    if len(files) <= max_keep:
+        cutoff = time.time() - max_age_hours * 3600
+        for p in files:
+            try:
+                if p.stat().st_mtime < cutoff:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return
+
+    files.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
+    cutoff = time.time() - max_age_hours * 3600
+    for idx, p in enumerate(files):
+        try:
+            if idx >= max_keep or p.stat().st_mtime < cutoff:
+                p.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _make_asset_resolver(db: Session):
@@ -91,16 +118,19 @@ def list_templates() -> list[TemplateMeta]:
 @router.post("/templates/recognize-style", response_model=TemplateRecognizeResponse)
 def recognize_template_style(
     file: UploadFile = File(...),
+    force_refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> TemplateRecognizeResponse:
-    """上传简历 PDF 或图片，自动识别主色调、版式骨架与排版参数。"""
+    """上传简历 PDF 或图片，自动识别主色调、版式骨架与排版参数（默认命中 SQLite 缓存）。"""
     raw = file.file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="上传文件为空")
     if len(raw) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="文件大小不能超过 15MB")
     try:
-        return recognize_template_from_bytes(db, raw, file.filename or "template.png")
+        return recognize_template_from_bytes(
+            db, raw, file.filename or "template.png", force_refresh=force_refresh
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"识别模板失败：{exc}") from exc
 
@@ -187,6 +217,7 @@ def export_pdf_with_report(
         raise HTTPException(status_code=500, detail=f"PDF 导出失败: {exc}") from exc
 
     friendly_name = urllib.parse.quote(_safe_filename(f"{row.title}{name_suffix}", "pdf"))
+    _cleanup_old_exports()
     return PdfExportResponse(
         download_url=f"/api/v1/exports/{out_pdf.name}?download_name={friendly_name}",
         verify=verify,
@@ -274,6 +305,7 @@ def export_resume_png(
         tmp_pdf.unlink(missing_ok=True)
 
     ext = "zip" if media_type == "application/zip" else "png"
+    _cleanup_old_exports()
     disp_name = _safe_filename(f"{row.title}{name_suffix}", ext)
     return FileResponse(
         str(artifact_path),
@@ -312,6 +344,7 @@ def export_resume_docx(
         raise HTTPException(status_code=500, detail=f"导出 Word 失败: {exc}") from exc
 
     disp_name = _safe_filename(f"{row.title}{name_suffix}", "docx")
+    _cleanup_old_exports()
     return FileResponse(
         str(out_docx),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

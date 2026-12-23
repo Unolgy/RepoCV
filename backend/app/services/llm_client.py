@@ -90,6 +90,20 @@ class LlmClient:
         is_local = "localhost" in base or "127.0.0.1" in base
         return bool(base and model and (api_key or is_local))
 
+    def text_model_signature(self) -> str:
+        if not self.is_text_configured():
+            return "offline"
+        base = _normalize_base_url(str(self.text_cfg.get("base_url", "")))
+        model = str(self.text_cfg.get("model", "")).strip()
+        return f"{base}|{model}"[:160]
+
+    def vision_model_signature(self) -> str:
+        if not self.is_vision_configured():
+            return "offline"
+        base = _normalize_base_url(str(self.vision_cfg.get("base_url", "")))
+        model = str(self.vision_cfg.get("model", "")).strip()
+        return f"{base}|{model}"[:160]
+
     def _post_chat(
         self,
         cfg: dict[str, Any],
@@ -163,6 +177,7 @@ class LlmClient:
         image_bytes: bytes,
         *,
         mime_type: str = "image/jpeg",
+        temperature: float = 0.0,
     ) -> dict[str, Any] | None:
         if not self.is_vision_configured():
             return None
@@ -182,7 +197,7 @@ class LlmClient:
                     ],
                 },
             ],
-            temperature=0.1,
+            temperature=temperature,
         )
         return _extract_json_object(raw) if raw else None
 

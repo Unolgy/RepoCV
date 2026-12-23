@@ -41,9 +41,27 @@ BulletsStyle = Literal["disc", "decimal", "none"]
 FontFamilyStyle = Literal["sans", "serif", "kaiti", "mono_accent"]
 HeaderStyle = Literal["template", "bar", "left_bar", "underline", "pill"]
 PhotoShape = Literal["rect", "rounded", "circle"]
-HeaderLayout = Literal["grid3", "grid2", "inline"]
+HeaderLayout = Literal["grid3", "grid2", "inline", "custom"]
 HeaderAlign = Literal["auto", "left", "center", "right"]
 PhotoPosition = Literal["right", "left"]
+LayoutMode = Literal["template", "single", "sidebar", "banner_two_col", "timeline_split"]
+ModuleColumn = Literal["auto", "left", "right"]
+ModuleDisplayMode = Literal["default", "pills", "grid2"]
+BulletMarker = Literal[
+    "auto",
+    "template",
+    "disc",
+    "circle",
+    "square",
+    "diamond",
+    "arrow",
+    "dash",
+    "number",
+    "paren_num",
+    "circled_num",
+    "alpha",
+    "none",
+]
 
 
 class ResumeLink(BaseModel):
@@ -70,6 +88,7 @@ class ResumeBasics(BaseModel):
     extra_fields: list[ResumeLink] = Field(default_factory=list)
     links: list[ResumeLink] = Field(default_factory=list)
     meta_order: list[str] = Field(default_factory=list)
+    meta_widths: dict[str, int] = Field(default_factory=dict)
     photo_asset_id: str | None = None
     fact_refs: list[str] = Field(default_factory=list)
 
@@ -82,6 +101,8 @@ class BulletItem(BaseModel):
     fact_refs: list[str] = Field(default_factory=list)
     has_unconfirmed: bool = False
     slop_warnings: list[str] = Field(default_factory=list)
+    indent: int = Field(default=0, ge=0, le=2)
+    marker: BulletMarker = "auto"
 
 
 class ResumeEntryItem(BaseModel):
@@ -106,9 +127,11 @@ class ResumeEntryItem(BaseModel):
     link_display: str = ""
     link_url: str = ""
     summary: str = ""
+    tech_tags: list[str] = Field(default_factory=list)
     bullets: list[BulletItem] = Field(default_factory=list)
     # 显隐与排版控制
     hidden: bool = False
+    page_break_before: bool = False
     bullets_style: BulletsStyle = "disc"
     text_align: TextAlign = "left"
     # 证据绑定
@@ -125,6 +148,9 @@ class ResumeModule(BaseModel):
     order: int = 0
     content: str = ""
     text_align: TextAlign = "left"
+    column: ModuleColumn = "auto"
+    display_mode: ModuleDisplayMode = "default"
+    page_break_before: bool = False
     fact_refs: list[str] = Field(default_factory=list)
     items: list[ResumeEntryItem] = Field(default_factory=list)
 
@@ -149,6 +175,11 @@ class StyleConfig(BaseModel):
     header_layout: HeaderLayout = "grid3"
     header_align: HeaderAlign = "auto"
     photo_position: PhotoPosition = "right"
+    layout_mode: LayoutMode = "template"
+    sidebar_width_pct: int = Field(default=32, ge=24, le=42)
+    bullet_level_markers: list[str] = Field(
+        default_factory=lambda: ["template", "circle", "paren_num"]
+    )
 
 
 class ResumeDocument(BaseModel):
@@ -261,7 +292,14 @@ class ResumeImportPayload(BaseModel):
     style: StyleConfig | None = None
 
 
-LintCategory = Literal["unconfirmed", "code_leak", "inflated_metric", "ai_buzzword", "orphan_line"]
+LintCategory = Literal[
+    "unconfirmed",
+    "code_leak",
+    "inflated_metric",
+    "ai_buzzword",
+    "orphan_line",
+    "format_issue",
+]
 LintSeverity = Literal["error", "warning", "info"]
 
 

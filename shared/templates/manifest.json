@@ -21,7 +21,8 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "single"
     }
   },
   {
@@ -46,7 +47,8 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "single"
     }
   },
   {
@@ -71,7 +73,8 @@
       "show_photo": false,
       "font_family": "serif",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "single"
     }
   },
   {
@@ -96,13 +99,14 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "sidebar"
     }
   },
   {
     "id": "fresh-teal",
-    "name": "清雅青绿风",
-    "tagline": "青绿点缀与柔和留白，视觉清爽，适合互联网岗位",
+    "name": "清雅青绿风（顶栏+双栏）",
+    "tagline": "通栏青绿抬头 + 下方左右双栏，视觉清爽且层次鲜明",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -121,13 +125,14 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "banner_two_col"
     }
   },
   {
     "id": "coral-timeline",
     "name": "珊瑚红左栏轴线风",
-    "tagline": "左列标题轴线 + 右列内容展开 + 灰底信息标签，辨识度高",
+    "tagline": "左列标题轴线 + 右列内容展开，时间轴节奏清晰辨识度高",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -146,13 +151,14 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rounded"
+      "photo_shape": "rounded",
+      "layout_mode": "timeline_split"
     }
   },
   {
     "id": "sky-banner",
-    "name": "晴空灰顶栏居中线风",
-    "tagline": "浅灰蓝通栏抬头搭配圆形照片槽与居中双细线分节",
+    "name": "晴空灰顶栏双栏风",
+    "tagline": "浅灰蓝通栏抬头搭配下方双栏内容区，留白舒朗",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -171,7 +177,8 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "circle"
+      "photo_shape": "circle",
+      "layout_mode": "banner_two_col"
     }
   },
   {
@@ -196,13 +203,14 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "single"
     }
   },
   {
     "id": "emerald-line",
-    "name": "翡翠绿极简细线风",
-    "tagline": "纯白高密度单栏配翡翠绿细横线，信息紧凑且解析友好",
+    "name": "翡翠绿轴线细线风",
+    "tagline": "左列标题轴线搭配翡翠绿细横线，结构紧凑且解析友好",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -221,13 +229,14 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "timeline_split"
     }
   },
   {
     "id": "navy-classic-photo",
     "name": "深海蓝经典双线风",
-    "tagline": "深海蓝双细线抬头与稳重排版，适合正式校招与社招投递",
+    "tagline": "深海蓝双细线抬头与稳重单栏排版，适合正式校招与社招投递",
     "ats_friendly": true,
     "supports_photo": true,
     "layout": "single",
@@ -246,7 +255,8 @@
       "show_photo": false,
       "font_family": "sans",
       "header_style": "template",
-      "photo_shape": "rect"
+      "photo_shape": "rect",
+      "layout_mode": "single"
     }
   }
 ]

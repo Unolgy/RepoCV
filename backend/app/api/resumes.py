@@ -389,6 +389,7 @@ async def import_resume_document(
     mode: str = Form("preview"),
     resume_id: str | None = Form(None),
     title: str | None = Form(None),
+    force_refresh: bool = Form(False),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """一键解析旧简历（PDF / DOCX / Markdown / TXT）为完整结构化 ResumeDocument。"""
@@ -397,7 +398,9 @@ async def import_resume_document(
         raise HTTPException(status_code=400, detail="上传文件为空")
     file_name = file.filename or "resume.md"
     try:
-        result = parse_resume_file(db, file_name=file_name, raw=raw)
+        result = parse_resume_file(
+            db, file_name=file_name, raw=raw, force_refresh=force_refresh
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

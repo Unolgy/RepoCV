@@ -3,7 +3,9 @@ import { Check, Languages, Loader2, RotateCcw } from "lucide-react";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
-import { getTemplateMeta, LOCAL_TEMPLATES } from "../../engine/templateLoader";
+import { getTemplateMeta, LOCAL_TEMPLATES, resolveEffectiveLayout } from "../../engine/templateLoader";
+import { LEVEL_MARKER_OPTIONS, normalizeLevelMarkers } from "../../engine/bulletMarkers";
+import type { BulletMarker } from "../../types/resume";
 
 const SKIN_SWATCHES = [
   "#111827", "#334155", "#475569", "#1e3a5f", "#0f4c5c", "#0f6eb4",
@@ -47,6 +49,8 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
   if (!doc) return null;
   const tplList = templates.length > 0 ? templates : LOCAL_TEMPLATES;
   const activeMeta = getTemplateMeta(doc.style.template_id, tplList);
+  const effectiveLayout = resolveEffectiveLayout(doc.style, activeMeta);
+  const levelMarkers = normalizeLevelMarkers(doc.style.bullet_level_markers);
 
   return (
     <div className="max-h-[82vh] w-[340px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl rc-scroll">
@@ -102,6 +106,57 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
 
       {/* 排版参数滑块 */}
       <div className="space-y-2.5 border-t border-slate-100 pt-3">
+        {/* 版面结构骨架（与颜色/模板解耦，可任意组合） */}
+        <div className="space-y-1 text-[11px]">
+          <span className="font-medium text-slate-600">版面结构</span>
+          <div className="grid grid-cols-5 gap-1">
+            {(
+              [
+                ["template", "默认"],
+                ["single", "单栏"],
+                ["sidebar", "左双栏"],
+                ["banner_two_col", "顶+双"],
+                ["timeline_split", "时间轴"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                data-testid={`layout-mode-${k}`}
+                onClick={() => updateStyle({ layout_mode: k })}
+                className={`rounded py-1 text-[10.5px] transition ${
+                  (doc.style.layout_mode || "template") === k
+                    ? "bg-[#0f6eb4] text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {(effectiveLayout === "sidebar" || effectiveLayout === "banner_two_col") && (
+            <div className="flex items-center justify-between pt-1 text-[10.5px]">
+              <span className="text-slate-500">左栏占比</span>
+              <div className="flex gap-1">
+                {[28, 32, 36].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => updateStyle({ sidebar_width_pct: pct })}
+                    className={`rounded px-2 py-0.5 tabular-nums ${
+                      (doc.style.sidebar_width_pct ?? 32) === pct
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* 字体风格 */}
         <div className="flex items-center justify-between text-[11px]">
           <span className="text-slate-600">字体风格</span>
@@ -126,6 +181,37 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
               >
                 {lbl}
               </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 全局 1/2/3 级要点符号预设 */}
+        <div className="space-y-1 text-[11px]">
+          <span className="font-medium text-slate-600">要点层级符号</span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([0, 1, 2] as const).map((lvl) => (
+              <label key={lvl} className="block space-y-0.5">
+                <span className="block text-[9.5px] text-slate-400">
+                  {lvl === 0 ? "一级" : lvl === 1 ? "二级" : "三级"}
+                </span>
+                <select
+                  aria-label={`第${lvl + 1}级要点符号`}
+                  data-testid={`level-marker-select-${lvl}`}
+                  value={levelMarkers[lvl]}
+                  onChange={(e) => {
+                    const next = [...levelMarkers] as BulletMarker[];
+                    next[lvl] = e.target.value as BulletMarker;
+                    updateStyle({ bullet_level_markers: next });
+                  }}
+                  className="w-full rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10.5px] text-slate-700 outline-none focus:border-[#0f6eb4]"
+                >
+                  {LEVEL_MARKER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             ))}
           </div>
         </div>

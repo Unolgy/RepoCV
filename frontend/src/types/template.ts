@@ -45,6 +45,7 @@ export interface TemplateRecognizeResponse {
   style_config: StyleConfig;
   detected_features: string[];
   used_vlm: boolean;
+  cached?: boolean;
   preview_summary: string;
 }
 

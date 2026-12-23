@@ -42,9 +42,12 @@ function saveCustomTemplates(list: CustomSavedTemplate[]): void {
 /** 纯 CSS 绘制的微型骨架预览图，直观区分 10 套模板结构。 */
 const TemplateMiniPreview: React.FC<{ tpl: TemplateMeta }> = ({ tpl }) => {
   const c = tpl.default_accent;
-  const isSidebar = tpl.layout === "sidebar";
-  const isTimeline = tpl.id === "coral-timeline";
-  const isBanner = tpl.id === "sky-banner";
+  const isSidebar =
+    tpl.layout === "sidebar" || tpl.default_style?.layout_mode === "sidebar";
+  const isTimeline =
+    tpl.default_style?.layout_mode === "timeline_split" || tpl.id === "coral-timeline";
+  const isBannerTwoCol = tpl.default_style?.layout_mode === "banner_two_col";
+  const isBanner = tpl.id === "sky-banner" || isBannerTwoCol;
   const isClassicBlue = tpl.id === "classic-blue";
   const isMinimal = tpl.id === "minimal-ats" || tpl.id === "academic-latex";
 
@@ -105,7 +108,24 @@ const TemplateMiniPreview: React.FC<{ tpl: TemplateMeta }> = ({ tpl }) => {
 
       {/* Body 骨架 */}
       <div className="flex-1 space-y-2 px-3 py-2">
-        {isTimeline ? (
+        {isBannerTwoCol ? (
+          <div className="grid h-full grid-cols-[34%_1fr] gap-2">
+            <div className="space-y-1.5 border-r border-slate-200 pr-2">
+              <div className="h-1.5 w-8 rounded-sm" style={{ backgroundColor: c }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+              <div className="h-1 w-4/5 rounded bg-slate-200" />
+              <div className="mt-1.5 h-1.5 w-8 rounded-sm" style={{ backgroundColor: c }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="h-1.5 w-10 rounded-sm" style={{ backgroundColor: c }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+              <div className="h-1 w-5/6 rounded bg-slate-200" />
+              <div className="mt-1 h-1.5 w-10 rounded-sm" style={{ backgroundColor: c }} />
+              <div className="h-1 w-full rounded bg-slate-200" />
+            </div>
+          </div>
+        ) : isTimeline ? (
           [0, 1, 2].map((i) => (
             <div key={i} className="grid grid-cols-[24px_1fr] gap-2 items-start">
               <div className="pt-0.5 space-y-0.5 flex flex-col items-end">
@@ -166,17 +186,19 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
   const [result, setResult] = useState<TemplateRecognizeResponse | null>(null);
   const [saveName, setSaveName] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
+  const [lastFile, setLastFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   if (!doc) return null;
 
-  const handleFile = async (file: File) => {
+  const handleFile = async (file: File, forceRefresh = false) => {
+    setLastFile(file);
     setRecognizing(true);
     setErrMsg("");
     setSavedMsg("");
     setResult(null);
     try {
-      const res = await api.recognizeTemplateStyle(file);
+      const res = await api.recognizeTemplateStyle(file, forceRefresh);
       setResult(res);
       setSaveName(`识别风格 · ${res.matched_template_name}`);
     } catch (err) {
@@ -413,23 +435,40 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
                         style={{ backgroundColor: result.extracted_accent_color }}
                       />
                       <div>
-                        <div className="text-sm font-semibold text-slate-900">
-                          {result.preview_summary}
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                          <span>{result.preview_summary}</span>
+                          {result.cached && (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                              已命中缓存
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          字体：{result.style_config.font_family} · 照片：
+                          版式：{result.style_config.layout_mode || "single"} · 字体：{result.style_config.font_family} · 照片：
                           {result.style_config.show_photo ? "开启" : "关闭"}（
                           {result.style_config.photo_shape}）
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleApplyRecognized}
-                      className="rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b]"
-                    >
-                      一键应用到当前简历
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {lastFile && (
+                        <button
+                          type="button"
+                          disabled={recognizing}
+                          onClick={() => void handleFile(lastFile, true)}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          强制重新识别
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleApplyRecognized}
+                        className="rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b]"
+                      >
+                        一键应用到当前简历
+                      </button>
+                    </div>
                   </div>
 
                   {result.detected_features.length > 0 && (

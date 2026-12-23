@@ -168,6 +168,8 @@ export interface ResumeState {
   resizeInlineImage: (src: string, widthPx: number | null) => void;
   reorderBasicsMeta: (fromKey: string, toKey: string) => void;
   resetBasicsMetaOrder: () => void;
+  setBasicsMetaWidth: (key: string, widthPx: number | null) => void;
+  resetBasicsMetaWidths: () => void;
   applyExternalDocument: (nextDoc: ResumeDocument) => void;
 }
 
@@ -739,6 +741,27 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       if (!cur || !(cur.basics.meta_order || []).length) return;
       get().updateDocument((draft) => {
         draft.basics.meta_order = [];
+      }, true);
+    },
+
+    setBasicsMetaWidth: (key, widthPx) => {
+      get().updateDocument((draft) => {
+        const next = { ...(draft.basics.meta_widths || {}) };
+        if (widthPx === null || !Number.isFinite(widthPx)) {
+          delete next[key];
+        } else {
+          next[key] = Math.max(60, Math.min(560, Math.round(widthPx)));
+          draft.style.header_layout = "custom";
+        }
+        draft.basics.meta_widths = next;
+      }, true);
+    },
+
+    resetBasicsMetaWidths: () => {
+      const cur = get().document;
+      if (!cur || !Object.keys(cur.basics.meta_widths || {}).length) return;
+      get().updateDocument((draft) => {
+        draft.basics.meta_widths = {};
       }, true);
     },
 

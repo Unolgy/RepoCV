@@ -72,6 +72,7 @@ _AI_BUZZWORDS: tuple[tuple[str, str], ...] = (
 )
 
 _UNCONFIRMED_RE = re.compile(r"【待确认】|\[待确认\]")
+_BROKEN_BOLD_RE = re.compile(r"\*{3,}")
 
 
 def _strip_rich_markup(text: str) -> str:
@@ -105,6 +106,7 @@ def lint_text(
     issues: list[LintIssue] = []
     if not text:
         return issues
+    raw_text = text
     text = _strip_rich_markup(text)
 
     # 1. 未确认占位符
@@ -249,7 +251,22 @@ def lint_text(
                 )
             start = end
 
-    # 8. 孤字折行启发式提示（约 53~58 或 106~113 等效中文宽易出现 2-4 字尾行）
+    # 8. 异常连续星号标记（如 ****空加粗**** 或漏写闭合，需在剥离富文本前扫描 raw_text）
+    for match in _BROKEN_BOLD_RE.finditer(raw_text):
+        issues.append(
+            LintIssue(
+                category="format_issue",
+                severity="warning",
+                module_id=module_id,
+                entry_id=entry_id,
+                bullet_id=bullet_id,
+                matched_text=match.group(0),
+                message="检测到连续多个星号标记（如 ****），可能是多余或未闭合的加粗符号。",
+                suggestion="删掉多余星号，或确保每组 **关键词** 成对闭合。",
+            )
+        )
+
+    # 9. 孤字折行启发式提示（约 53~58 或 106~113 等效中文宽易出现 2-4 字尾行）
     if check_orphan:
         vlen = _visible_length(text)
         if 53 <= vlen <= 58 or 106 <= vlen <= 113:

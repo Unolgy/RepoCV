@@ -27,6 +27,92 @@ from app.schemas.resume import (
 from app.schemas.template import TemplateMeta
 
 SIDEBAR_MODULE_TYPES = {"skills", "education", "awards", "certifications", "job_intent", "exam_info"}
+_SKILL_SPLIT_RE = re.compile(r"[、,，/；;|]+")
+_CIRCLED_DIGITS = "①②③④⑤⑥⑦⑧⑨⑩"
+_DEFAULT_LEVEL_MARKERS = ("template", "circle", "paren_num")
+_WIDE_MARKERS = {"number", "paren_num", "alpha"}
+
+
+def resolve_bullet_markers(
+    bullets: list[Any],
+    level_defaults: list[str] | None = None,
+    entry_bullets_style: str = "disc",
+) -> list[tuple[str | None, bool, str]]:
+    """与前端 bulletMarkers.ts 同构的多级要点符号解析器。返回 (symbol_or_none, wide, effective_key)。"""
+    raw_levels = level_defaults or []
+    levels = [
+        raw_levels[i] if i < len(raw_levels) and raw_levels[i] else _DEFAULT_LEVEL_MARKERS[i]
+        for i in range(3)
+    ]
+    counters = [0, 0, 0]
+    results: list[tuple[str | None, bool, str]] = []
+    for b in bullets:
+        indent = 2 if getattr(b, "indent", 0) == 2 else (1 if getattr(b, "indent", 0) == 1 else 0)
+        counters[indent] += 1
+        for d in range(indent + 1, 3):
+            counters[d] = 0
+        seq = counters[indent]
+        raw_marker = str(getattr(b, "marker", "auto") or "auto")
+        if raw_marker != "auto":
+            effective = raw_marker
+        elif entry_bullets_style == "none":
+            effective = "none"
+        elif entry_bullets_style == "decimal" and indent == 0:
+            effective = "number"
+        else:
+            effective = levels[indent]
+
+        text: str | None
+        if effective in ("template", "auto"):
+            text = None
+        elif effective == "disc":
+            text = "•"
+        elif effective == "circle":
+            text = "◦"
+        elif effective == "square":
+            text = "▪"
+        elif effective == "diamond":
+            text = "◆"
+        elif effective == "arrow":
+            text = "▸"
+        elif effective == "dash":
+            text = "–"
+        elif effective == "none":
+            text = ""
+        elif effective == "number":
+            text = f"{seq}."
+        elif effective == "paren_num":
+            text = f"({seq})"
+        elif effective == "circled_num":
+            text = _CIRCLED_DIGITS[seq - 1] if 1 <= seq <= len(_CIRCLED_DIGITS) else f"({seq})"
+        elif effective == "alpha":
+            text = f"{chr(96 + seq)}." if 1 <= seq <= 26 else f"{seq}."
+        else:
+            text = None
+        results.append((text, effective in _WIDE_MARKERS, effective))
+    return results
+
+
+def _resolve_effective_layout(style: StyleConfig, meta: TemplateMeta) -> str:
+    if style.layout_mode and style.layout_mode != "template":
+        return style.layout_mode
+    tpl_mode = meta.default_style.layout_mode if meta.default_style else "template"
+    if tpl_mode and tpl_mode != "template":
+        return tpl_mode
+    return "sidebar" if meta.layout == "sidebar" else "single"
+
+
+def _is_left_column_module(mod: ResumeModule) -> bool:
+    if mod.column == "left":
+        return True
+    if mod.column == "right":
+        return False
+    return mod.type in SIDEBAR_MODULE_TYPES
+
+
+def _split_skill_tokens(text: str) -> list[str]:
+    clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", text or "")
+    return [t.strip() for t in _SKILL_SPLIT_RE.split(clean) if t.strip() and len(t.strip()) <= 32]
 
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
@@ -102,6 +188,7 @@ def build_style_vars(style: StyleConfig) -> dict[str, str]:
         "--rc-section-gap": f"{style.section_gap_px}px",
         "--rc-entry-gap": f"{style.entry_gap_px}px",
         "--rc-photo-scale": f"{style.photo_scale:g}",
+        "--rc-sidebar-width": f"{style.sidebar_width_pct}%",
     }
 
 
@@ -238,8 +325,9 @@ def _render_edu_item(
         if item.detail.strip()
         else ""
     )
+    pb_cls = " rc-page-break-before" if item.page_break_before else ""
     return (
-        '<div class="rc-edu-item">'
+        f'<div class="rc-edu-item{pb_cls}">'
         '<div class="rc-edu-row">'
         f'<div><span class="rc-edu-school">{html.escape(item.school)}</span>{tags_html}{major_html}</div>'
         f"{date_html}"
@@ -253,6 +341,7 @@ def _render_entry_item(
     item: ResumeEntryItem,
     highlight_unconfirmed: bool,
     asset_resolver: Callable[[str], str | None] | None = None,
+    level_markers: list[str] | None = None,
 ) -> str:
     role_html = f'<span class="rc-entry-role">{html.escape(item.role)}</span>' if item.role.strip() else ""
     link_html = ""
@@ -268,18 +357,39 @@ def _render_entry_item(
 
     date_html = f'<span class="rc-date">{html.escape(item.date_range)}</span>' if item.date_range else ""
     align_cls = f" rc-align-{item.text_align}" if item.text_align and item.text_align != "left" else ""
+    tech_tags_html = ""
+    clean_tags = [t.strip() for t in (item.tech_tags or []) if t.strip()]
+    if clean_tags:
+        tech_tags_html = (
+            '<div class="rc-tech-tags">'
+            + "".join(f'<span class="rc-tech-tag">{html.escape(t)}</span>' for t in clean_tags)
+            + "</div>"
+        )
     summary_html = (
         f'<div class="rc-entry-summary{align_cls}">{render_inline_text(item.summary, highlight_unconfirmed, asset_resolver)}</div>'
         if item.summary.strip()
         else ""
     )
     bullets_html = ""
-    if item.bullets:
-        lis = "".join(
-            f"<li>{render_inline_text(b.text, highlight_unconfirmed, asset_resolver)}</li>"
-            for b in item.bullets
-            if b.text.strip()
-        )
+    visible_bullets = [b for b in (item.bullets or []) if b.text.strip()]
+    if visible_bullets:
+        resolved = resolve_bullet_markers(visible_bullets, level_markers, item.bullets_style)
+        li_parts: list[str] = []
+        for b, (marker_text, is_wide, _eff) in zip(visible_bullets, resolved, strict=False):
+            indent_lvl = 2 if b.indent == 2 else (1 if b.indent == 1 else 0)
+            attrs: list[str] = []
+            if indent_lvl > 0:
+                attrs.append(f'class="rc-bullet-l{indent_lvl}"')
+            attrs.append(f'data-indent="{indent_lvl}"')
+            if marker_text is not None:
+                attrs.append(f'data-marker="{html.escape(marker_text, quote=True)}"')
+            if is_wide:
+                attrs.append('data-marker-wide="true"')
+            attr_str = " " + " ".join(attrs)
+            li_parts.append(
+                f"<li{attr_str}>{render_inline_text(b.text, highlight_unconfirmed, asset_resolver)}</li>"
+            )
+        lis = "".join(li_parts)
         if lis:
             list_mod = ""
             if item.bullets_style == "decimal":
@@ -288,14 +398,15 @@ def _render_entry_item(
                 list_mod = " rc-bullets-none"
             bullets_html = f'<ul class="rc-bullets{list_mod}{align_cls}">{lis}</ul>'
 
+    pb_cls = " rc-page-break-before" if item.page_break_before else ""
     return (
-        '<div class="rc-entry">'
+        f'<div class="rc-entry{pb_cls}">'
         '<div class="rc-entry-bar">'
         f'<div class="rc-entry-bar-left"><span class="rc-entry-title">{html.escape(item.title)}</span>'
         f"{role_html}{link_html}</div>"
         f"{date_html}"
         "</div>"
-        f"{summary_html}{bullets_html}"
+        f"{tech_tags_html}{summary_html}{bullets_html}"
         "</div>"
     )
 
@@ -304,10 +415,18 @@ def _render_module(
     mod: ResumeModule,
     highlight_unconfirmed: bool,
     asset_resolver: Callable[[str], str | None] | None = None,
+    level_markers: list[str] | None = None,
 ) -> str:
-    allow_break = " rc-allow-break" if mod.type in ("experience", "work", "projects", "campus") else ""
-    title_html = f'<h2 class="rc-sec-title"><span>{html.escape(mod.title)}</span></h2>'
     visible_items = [it for it in mod.items if not it.hidden]
+    allow_break = (
+        " rc-allow-break"
+        if (
+            mod.type in ("experience", "work", "projects", "campus")
+            or any(it.page_break_before for it in visible_items)
+        )
+        else ""
+    )
+    title_html = f'<h2 class="rc-sec-title"><span>{html.escape(mod.title)}</span></h2>'
     align_cls = f" rc-align-{mod.text_align}" if mod.text_align and mod.text_align != "left" else ""
     body = ""
 
@@ -328,13 +447,28 @@ def _render_module(
     elif mod.type == "education":
         body = "".join(_render_edu_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
     elif mod.type == "skills":
-        lis = []
-        for it in visible_items:
-            cat = f"<strong>{html.escape(it.category)}：</strong>" if it.category.strip() else ""
-            lis.append(f"<li>{cat}{render_inline_text(it.skills_text, highlight_unconfirmed, asset_resolver)}</li>")
-        body = f'<ul class="rc-skill-list">{"".join(lis)}</ul>' if lis else ""
+        if mod.display_mode == "pills":
+            rows = []
+            for it in visible_items:
+                tokens = _split_skill_tokens(it.skills_text) or ([it.skills_text.strip()] if it.skills_text.strip() else [])
+                cat = f'<span class="rc-skill-pill-cat">{html.escape(it.category)}：</span>' if it.category.strip() else ""
+                pills = "".join(f'<span class="rc-skill-pill">{html.escape(tk)}</span>' for tk in tokens)
+                pb_cls = " rc-page-break-before" if it.page_break_before else ""
+                rows.append(f'<div class="rc-skill-pill-row{pb_cls}">{cat}<div class="rc-skill-pills">{pills}</div></div>')
+            body = f'<div class="rc-skill-pills-wrap">{"".join(rows)}</div>' if rows else ""
+        else:
+            lis = []
+            for it in visible_items:
+                cat = f"<strong>{html.escape(it.category)}：</strong>" if it.category.strip() else ""
+                pb_attr = ' class="rc-page-break-before"' if it.page_break_before else ""
+                lis.append(f"<li{pb_attr}>{cat}{render_inline_text(it.skills_text, highlight_unconfirmed, asset_resolver)}</li>")
+            grid_cls = " rc-skill-grid2" if mod.display_mode == "grid2" else ""
+            body = f'<ul class="rc-skill-list{grid_cls}">{"".join(lis)}</ul>' if lis else ""
     elif mod.type in ("experience", "work", "projects", "campus"):
-        body = "".join(_render_entry_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
+        body = "".join(
+            _render_entry_item(it, highlight_unconfirmed, asset_resolver, level_markers)
+            for it in visible_items
+        )
     elif mod.type in ("awards", "certifications"):
         lis = []
         for it in visible_items:
@@ -345,17 +479,23 @@ def _render_module(
                 else ""
             )
             date_part = f'<span class="rc-date">{html.escape(it.date_range)}</span>' if it.date_range else ""
-            lis.append(f"<li><span>{title_part}{detail_part}</span>{date_part}</li>")
-        body = f'<ul class="rc-compact-list">{"".join(lis)}</ul>' if lis else ""
+            pb_attr = ' class="rc-page-break-before"' if it.page_break_before else ""
+            lis.append(f"<li{pb_attr}><span>{title_part}{detail_part}</span>{date_part}</li>")
+        grid_cls = " rc-compact-grid2" if mod.display_mode == "grid2" else ""
+        body = f'<ul class="rc-compact-list{grid_cls}">{"".join(lis)}</ul>' if lis else ""
     else:
         if mod.content.strip():
             body = f'<p class="rc-summary{align_cls}">{render_inline_text(mod.content, highlight_unconfirmed, asset_resolver)}</p>'
         if visible_items:
-            body += "".join(_render_entry_item(it, highlight_unconfirmed, asset_resolver) for it in visible_items)
+            body += "".join(
+                _render_entry_item(it, highlight_unconfirmed, asset_resolver, level_markers)
+                for it in visible_items
+            )
 
     if not body:
         return ""
-    return f'<section class="rc-section{allow_break}">{title_html}{body}</section>'
+    pb_cls = " rc-page-break-before" if mod.page_break_before else ""
+    return f'<section class="rc-section{allow_break}{pb_cls}">{title_html}<div class="rc-sec-body">{body}</div></section>'
 
 
 def _build_ordered_basics_meta(basics: ResumeBasics) -> list[dict[str, str]]:
@@ -452,6 +592,20 @@ def _render_single_header(doc: ResumeDocument, style: StyleConfig, supports_phot
                 for it in meta_items
             )
             meta_html = f'<div class="rc-meta-row">{spans}</div>'
+        elif header_layout == "custom":
+            widths = b.meta_widths or {}
+            cells_list: list[str] = []
+            for it in meta_items:
+                raw_w = widths.get(it["key"])
+                style_attr = ""
+                if isinstance(raw_w, (int, float)) and raw_w >= 60:
+                    clamped_w = max(60, min(560, int(round(raw_w))))
+                    style_attr = f' style="width:{clamped_w}px;max-width:100%;flex-shrink:0"'
+                cells_list.append(
+                    f'<div class="rc-meta-cell" data-meta-key="{html.escape(it["key"], quote=True)}"{style_attr}>'
+                    f"{_render_meta_item_inner(it)}</div>"
+                )
+            meta_html = f'<div class="rc-meta-custom">{"".join(cells_list)}</div>'
         else:
             grid_cls = "rc-meta-grid-2" if header_layout == "grid2" else "rc-meta-grid-3"
             cells = "".join(
@@ -555,7 +709,10 @@ def render_resume_html(
         key=lambda m: m.order,
     )
 
-    if meta.layout == "sidebar":
+    effective_layout = _resolve_effective_layout(active_style, meta)
+    level_markers = list(active_style.bullet_level_markers or [])
+
+    if effective_layout == "sidebar":
         b = doc.basics
         photo_html = _render_photo_box(active_style.show_photo, meta.supports_photo, photo_data_uri)
         side_photo_wrap = f'<div class="rc-side-photo-wrap">{photo_html}</div>' if photo_html else ""
@@ -565,14 +722,14 @@ def render_resume_html(
         ]
 
         side_mods = "".join(
-            _render_module(m, highlight_unconfirmed, asset_resolver)
+            _render_module(m, highlight_unconfirmed, asset_resolver, level_markers)
             for m in ordered_modules
-            if m.type in SIDEBAR_MODULE_TYPES
+            if _is_left_column_module(m)
         )
         main_mods = "".join(
-            _render_module(m, highlight_unconfirmed, asset_resolver)
+            _render_module(m, highlight_unconfirmed, asset_resolver, level_markers)
             for m in ordered_modules
-            if m.type not in SIDEBAR_MODULE_TYPES
+            if not _is_left_column_module(m)
         )
         role_html = f'<span class="rc-role-badge">{html.escape(b.target_role)}</span>' if b.target_role else ""
         page_inner = (
@@ -585,9 +742,31 @@ def render_resume_html(
             "</aside>"
             f'<main class="rc-main">{main_mods}</main>'
         )
+    elif effective_layout == "banner_two_col":
+        header_html = _render_single_header(doc, active_style, meta.supports_photo, photo_data_uri)
+        left_mods = "".join(
+            _render_module(m, highlight_unconfirmed, asset_resolver, level_markers)
+            for m in ordered_modules
+            if _is_left_column_module(m)
+        )
+        right_mods = "".join(
+            _render_module(m, highlight_unconfirmed, asset_resolver, level_markers)
+            for m in ordered_modules
+            if not _is_left_column_module(m)
+        )
+        page_inner = (
+            f"{header_html}"
+            '<div class="rc-banner-grid">'
+            f'<aside class="rc-banner-left">{left_mods}</aside>'
+            f'<main class="rc-banner-right">{right_mods}</main>'
+            "</div>"
+        )
     else:
         header_html = _render_single_header(doc, active_style, meta.supports_photo, photo_data_uri)
-        body_mods = "".join(_render_module(m, highlight_unconfirmed, asset_resolver) for m in ordered_modules)
+        body_mods = "".join(
+            _render_module(m, highlight_unconfirmed, asset_resolver, level_markers)
+            for m in ordered_modules
+        )
         page_inner = f"{header_html}<main class=\"rc-main\">{body_mods}</main>"
 
     editable_attr = ' contenteditable="true" spellcheck="false"' if editable else ""
@@ -611,7 +790,7 @@ def render_resume_html(
         "</head>\n"
         '<body class="repocv-print-body">\n'
         f"{toolbar_html}"
-        f'<div class="repocv-doc" data-template="{template_id}" data-font="{font_family}" '
+        f'<div class="repocv-doc" data-template="{template_id}" data-layout="{effective_layout}" data-font="{font_family}" '
         f'data-header-style="{header_style}" data-photo-shape="{photo_shape}" '
         f'data-header-layout="{header_layout}" data-header-align="{header_align}" '
         f'data-photo-position="{photo_position}" style="{inline_vars}">\n'

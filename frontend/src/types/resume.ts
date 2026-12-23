@@ -30,9 +30,26 @@ export type BulletsStyle = "disc" | "decimal" | "none";
 export type FontFamilyStyle = "sans" | "serif" | "kaiti" | "mono_accent";
 export type HeaderStyle = "template" | "bar" | "left_bar" | "underline" | "pill";
 export type PhotoShape = "rect" | "rounded" | "circle";
-export type HeaderLayout = "grid3" | "grid2" | "inline";
+export type HeaderLayout = "grid3" | "grid2" | "inline" | "custom";
 export type HeaderAlign = "auto" | "left" | "center" | "right";
 export type PhotoPosition = "right" | "left";
+export type LayoutMode = "template" | "single" | "sidebar" | "banner_two_col" | "timeline_split";
+export type ModuleColumn = "auto" | "left" | "right";
+export type ModuleDisplayMode = "default" | "pills" | "grid2";
+export type BulletMarker =
+  | "auto"
+  | "template"
+  | "disc"
+  | "circle"
+  | "square"
+  | "diamond"
+  | "arrow"
+  | "dash"
+  | "number"
+  | "paren_num"
+  | "circled_num"
+  | "alpha"
+  | "none";
 
 export interface ResumeLink {
   label: string;
@@ -54,6 +71,7 @@ export interface ResumeBasics {
   extra_fields?: ResumeLink[];
   links: ResumeLink[];
   meta_order?: string[];
+  meta_widths?: Record<string, number>;
   photo_asset_id: string | null;
   fact_refs: string[];
 }
@@ -64,6 +82,8 @@ export interface BulletItem {
   fact_refs: string[];
   has_unconfirmed: boolean;
   slop_warnings: string[];
+  indent?: 0 | 1 | 2;
+  marker?: BulletMarker;
 }
 
 export interface ResumeEntryItem {
@@ -82,8 +102,10 @@ export interface ResumeEntryItem {
   link_display: string;
   link_url: string;
   summary: string;
+  tech_tags?: string[];
   bullets: BulletItem[];
   hidden?: boolean;
+  page_break_before?: boolean;
   bullets_style?: BulletsStyle;
   text_align?: TextAlign;
   fact_refs: string[];
@@ -97,6 +119,9 @@ export interface ResumeModule {
   order: number;
   content: string;
   text_align?: TextAlign;
+  column?: ModuleColumn;
+  display_mode?: ModuleDisplayMode;
+  page_break_before?: boolean;
   fact_refs: string[];
   items: ResumeEntryItem[];
 }
@@ -119,6 +144,9 @@ export interface StyleConfig {
   header_layout?: HeaderLayout;
   header_align?: HeaderAlign;
   photo_position?: PhotoPosition;
+  layout_mode?: LayoutMode;
+  sidebar_width_pct?: number;
+  bullet_level_markers?: BulletMarker[];
 }
 
 export interface ResumeDocument {
@@ -181,7 +209,8 @@ export type LintCategory =
   | "code_leak"
   | "inflated_metric"
   | "ai_buzzword"
-  | "orphan_line";
+  | "orphan_line"
+  | "format_issue";
 
 export type LintSeverity = "error" | "warning" | "info";
 

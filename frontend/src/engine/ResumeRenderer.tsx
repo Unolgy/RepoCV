@@ -1,10 +1,16 @@
 import React, { useEffect, useState } from "react";
 import type { ResumeDocument, ResumeEntryItem, ResumeModule, StyleConfig } from "../types/resume";
-import { buildStyleVars, ensureTemplateStylesInjected, getTemplateMeta } from "./templateLoader";
+import {
+  buildStyleVars,
+  ensureTemplateStylesInjected,
+  getTemplateMeta,
+  resolveEffectiveLayout,
+} from "./templateLoader";
 import type { TemplateMeta } from "../types/template";
 
 import { renderRichInline, sanitizeLinkUrl, type RichRenderOptions } from "./richText";
 import { buildOrderedBasicsMeta, type BasicsMetaItem } from "./basicsMeta";
+import { resolveBulletMarkers } from "./bulletMarkers";
 
 const SIDEBAR_MODULE_TYPES = new Set([
   "skills",
@@ -14,6 +20,22 @@ const SIDEBAR_MODULE_TYPES = new Set([
   "job_intent",
   "exam_info",
 ]);
+
+const SPLIT_SKILL_RE = /[、,，/；;|]+/;
+
+function splitSkillTokens(text: string): string[] {
+  return (text || "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .split(SPLIT_SKILL_RE)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s.length <= 32);
+}
+
+function isLeftColumnModule(mod: ResumeModule): boolean {
+  if (mod.column === "left") return true;
+  if (mod.column === "right") return false;
+  return SIDEBAR_MODULE_TYPES.has(mod.type);
+}
 
 export function sanitizeUrl(url: string): string {
   return sanitizeLinkUrl(url);
@@ -29,6 +51,8 @@ export function renderInlineNodes(
 
 const PHOTO_SCALE_MIN = 0.6;
 const PHOTO_SCALE_MAX = 1.6;
+const META_WIDTH_MIN = 60;
+const META_WIDTH_MAX = 560;
 
 interface ResizablePhotoBoxProps {
   photoUrl: string | null;
@@ -259,7 +283,9 @@ interface ResumeRendererProps {
   onResizePhotoScale?: (scale: number) => void;
   onResizeInlineImage?: (src: string, widthPx: number | null) => void;
   onReorderMeta?: (fromKey: string, toKey: string) => void;
+  onResizeMetaWidth?: (key: string, widthPx: number | null) => void;
   onInlineEdit?: (target: InlineEditTarget, value: string) => void;
+  breakSpacers?: Record<string, number>;
 }
 
 export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
@@ -276,11 +302,14 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
   onResizePhotoScale,
   onResizeInlineImage,
   onReorderMeta,
+  onResizeMetaWidth,
   onInlineEdit,
+  breakSpacers,
 }) => {
   const inlineEnabled = Boolean(onInlineEdit);
   const [draggingMetaKey, setDraggingMetaKey] = useState<string | null>(null);
   const [dragOverMetaKey, setDragOverMetaKey] = useState<string | null>(null);
+  const [resizingMeta, setResizingMeta] = useState<{ key: string; width: number } | null>(null);
 
   useEffect(() => {
     ensureTemplateStylesInjected();
@@ -315,17 +344,50 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     );
   };
 
+  const renderBreakSpacer = (breakKey: string, label: string, asListItem = false) => {
+    const heightPx = breakSpacers?.[breakKey] ?? 0;
+    if (asListItem) {
+      return (
+        <li
+          key={`bs_${breakKey}`}
+          className="rc-page-break-spacer rc-no-print"
+          data-break-spacer-for={breakKey}
+          style={{ height: `${heightPx}px` }}
+          aria-hidden="true"
+        >
+          <span className="rc-page-break-tag">{label}</span>
+        </li>
+      );
+    }
+    return (
+      <div
+        key={`bs_${breakKey}`}
+        className="rc-page-break-spacer rc-no-print"
+        data-break-spacer-for={breakKey}
+        style={{ height: `${heightPx}px` }}
+        aria-hidden="true"
+      >
+        <span className="rc-page-break-tag">{label}</span>
+      </div>
+    );
+  };
+
   const renderEduItem = (modId: string, item: ResumeEntryItem) => (
-    <div
-      key={item.id}
-      className={`rc-edu-item rc-clickable${
-        selectedEntryId === item.id ? " rc-clickable-active" : ""
-      }`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelectModule?.(modId, item.id);
-      }}
-    >
+    <React.Fragment key={item.id}>
+      {item.page_break_before &&
+        renderBreakSpacer(
+          `entry:${item.id}`,
+          `「${item.school || item.title || "此条目"}」已移至下一页 ↓`
+        )}
+      <div
+        className={`rc-edu-item${item.page_break_before ? " rc-page-break-before" : ""} rc-clickable${
+          selectedEntryId === item.id ? " rc-clickable-active" : ""
+        }`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectModule?.(modId, item.id);
+        }}
+      >
       <div className="rc-edu-row">
         <div>
           <InlineEditable
@@ -368,7 +430,8 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           </InlineEditable>
         </div>
       )}
-    </div>
+      </div>
+    </React.Fragment>
   );
 
   const renderEntryItem = (modId: string, item: ResumeEntryItem) => {
@@ -382,16 +445,21 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         ? " rc-bullets-none"
         : "";
     return (
-      <div
-        key={item.id}
-        className={`rc-entry rc-clickable${
-          selectedEntryId === item.id ? " rc-clickable-active" : ""
-        }`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectModule?.(modId, item.id);
-        }}
-      >
+      <React.Fragment key={item.id}>
+        {item.page_break_before &&
+          renderBreakSpacer(
+            `entry:${item.id}`,
+            `「${item.title || "此条目"}」已移至下一页 ↓`
+          )}
+        <div
+          className={`rc-entry${item.page_break_before ? " rc-page-break-before" : ""} rc-clickable${
+            selectedEntryId === item.id ? " rc-clickable-active" : ""
+          }`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectModule?.(modId, item.id);
+          }}
+        >
         <div className="rc-entry-bar">
           <div className="rc-entry-bar-left">
             <InlineEditable
@@ -429,6 +497,17 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
           </div>
           {item.date_range && <span className="rc-date">{item.date_range}</span>}
         </div>
+        {item.tech_tags && item.tech_tags.filter((t) => t.trim()).length > 0 && (
+          <div className="rc-tech-tags">
+            {item.tech_tags
+              .filter((t) => t.trim())
+              .map((tag, i) => (
+                <span key={i} className="rc-tech-tag">
+                  {tag.trim()}
+                </span>
+              ))}
+          </div>
+        )}
         {item.summary.trim() && (
           <div className={`rc-entry-summary${alignCls}`}>
             <InlineEditable
@@ -442,37 +521,57 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
             </InlineEditable>
           </div>
         )}
-        {item.bullets.some((b) => b.text.trim()) && (
-          <ul className={`rc-bullets${listMod}${alignCls}`}>
-            {item.bullets
-              .filter((b) => b.text.trim())
-              .map((b) => (
-                <li key={b.id}>
-                  <InlineEditable
-                    value={b.text}
-                    target={{ kind: "bullet", moduleId: modId, entryId: item.id, bulletId: b.id }}
-                    multiline
-                    enabled={inlineEnabled}
-                    onCommit={onInlineEdit}
+        {item.bullets.some((b) => b.text.trim()) && (() => {
+          const visibleBullets = item.bullets.filter((b) => b.text.trim());
+          const resolved = resolveBulletMarkers(
+            visibleBullets,
+            activeStyle.bullet_level_markers,
+            item.bullets_style
+          );
+          return (
+            <ul className={`rc-bullets${listMod}${alignCls}`}>
+              {visibleBullets.map((b, bi) => {
+                const indentLvl = b.indent === 2 ? 2 : b.indent === 1 ? 1 : 0;
+                const indentCls =
+                  indentLvl === 2 ? "rc-bullet-l2" : indentLvl === 1 ? "rc-bullet-l1" : undefined;
+                const rm = resolved[bi];
+                return (
+                  <li
+                    key={b.id}
+                    className={indentCls}
+                    data-indent={indentLvl}
+                    data-marker={rm.text !== null ? rm.text : undefined}
+                    data-marker-wide={rm.wide ? "true" : undefined}
                   >
-                    {renderInlineNodes(b.text, richOpts)}
-                  </InlineEditable>
-                </li>
-              ))}
-          </ul>
-        )}
-      </div>
+                    <InlineEditable
+                      value={b.text}
+                      target={{ kind: "bullet", moduleId: modId, entryId: item.id, bulletId: b.id }}
+                      multiline
+                      enabled={inlineEnabled}
+                      onCommit={onInlineEdit}
+                    >
+                      {renderInlineNodes(b.text, richOpts)}
+                    </InlineEditable>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        })()}
+        </div>
+      </React.Fragment>
     );
   };
 
   const renderModule = (mod: ResumeModule) => {
+    const isActive = selectedModuleId === mod.id && !selectedEntryId;
+    const visibleItems = mod.items.filter((it) => !it.hidden);
     const allowBreak =
       mod.type === "experience" ||
       mod.type === "work" ||
       mod.type === "projects" ||
-      mod.type === "campus";
-    const isActive = selectedModuleId === mod.id && !selectedEntryId;
-    const visibleItems = mod.items.filter((it) => !it.hidden);
+      mod.type === "campus" ||
+      visibleItems.some((it) => it.page_break_before);
     const modAlignCls =
       mod.text_align && mod.text_align !== "left" ? ` rc-align-${mod.text_align}` : "";
     let body: React.ReactNode = null;
@@ -520,33 +619,79 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
       if (visibleItems.length > 0) body = visibleItems.map((it) => renderEduItem(mod.id, it));
     } else if (mod.type === "skills") {
       if (visibleItems.length > 0) {
-        body = (
-          <ul className="rc-skill-list">
-            {visibleItems.map((it) => (
-              <li key={it.id}>
-                {it.category.trim() && (
-                  <InlineEditable
-                    value={it.category}
-                    target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "category" }}
-                    enabled={inlineEnabled}
-                    onCommit={onInlineEdit}
-                  >
-                    <strong>{it.category}：</strong>
-                  </InlineEditable>
-                )}
-                <InlineEditable
-                  value={it.skills_text}
-                  target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "skills_text" }}
-                  multiline
-                  enabled={inlineEnabled}
-                  onCommit={onInlineEdit}
-                >
-                  {renderInlineNodes(it.skills_text, richOpts)}
-                </InlineEditable>
-              </li>
-            ))}
-          </ul>
-        );
+        if (mod.display_mode === "pills") {
+          body = (
+            <div className="rc-skill-pills-wrap" data-display-mode="pills">
+              {visibleItems.map((it) => {
+                const tokens = splitSkillTokens(it.skills_text);
+                return (
+                  <React.Fragment key={it.id}>
+                    {it.page_break_before &&
+                      renderBreakSpacer(
+                        `entry:${it.id}`,
+                        `「${it.category || "此技能"}」已移至下一页 ↓`
+                      )}
+                    <div
+                      className={`rc-skill-pill-row${
+                        it.page_break_before ? " rc-page-break-before" : ""
+                      }`}
+                    >
+                      {it.category.trim() && (
+                        <span className="rc-skill-pill-cat">{it.category}：</span>
+                      )}
+                      <div className="rc-skill-pills">
+                        {(tokens.length > 0 ? tokens : [it.skills_text]).map((tk, i) => (
+                          <span key={i} className="rc-skill-pill">
+                            {tk}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          );
+        } else {
+          body = (
+            <ul
+              className={`rc-skill-list${mod.display_mode === "grid2" ? " rc-skill-grid2" : ""}`}
+              data-display-mode={mod.display_mode || "default"}
+            >
+              {visibleItems.map((it) => (
+                <React.Fragment key={it.id}>
+                  {it.page_break_before &&
+                    renderBreakSpacer(
+                      `entry:${it.id}`,
+                      `「${it.category || "此技能"}」已移至下一页 ↓`,
+                      true
+                    )}
+                  <li className={it.page_break_before ? "rc-page-break-before" : undefined}>
+                    {it.category.trim() && (
+                      <InlineEditable
+                        value={it.category}
+                        target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "category" }}
+                        enabled={inlineEnabled}
+                        onCommit={onInlineEdit}
+                      >
+                        <strong>{it.category}：</strong>
+                      </InlineEditable>
+                    )}
+                    <InlineEditable
+                      value={it.skills_text}
+                      target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "skills_text" }}
+                      multiline
+                      enabled={inlineEnabled}
+                      onCommit={onInlineEdit}
+                    >
+                      {renderInlineNodes(it.skills_text, richOpts)}
+                    </InlineEditable>
+                  </li>
+                </React.Fragment>
+              ))}
+            </ul>
+          );
+        }
       }
     } else if (
       mod.type === "experience" ||
@@ -558,36 +703,47 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     } else if (mod.type === "awards" || mod.type === "certifications") {
       if (visibleItems.length > 0) {
         body = (
-          <ul className="rc-compact-list">
+          <ul
+            className={`rc-compact-list${mod.display_mode === "grid2" ? " rc-compact-grid2" : ""}`}
+            data-display-mode={mod.display_mode || "default"}
+          >
             {visibleItems.map((it) => (
-              <li key={it.id}>
-                <span>
-                  {it.title.trim() && (
-                    <InlineEditable
-                      value={it.title}
-                      target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "title" }}
-                      enabled={inlineEnabled}
-                      onCommit={onInlineEdit}
-                    >
-                      <strong>{it.title}</strong>
-                    </InlineEditable>
+              <React.Fragment key={it.id}>
+                {it.page_break_before &&
+                  renderBreakSpacer(
+                    `entry:${it.id}`,
+                    `「${it.title || "此荣誉"}」已移至下一页 ↓`,
+                    true
                   )}
-                  {it.detail.trim() && (
-                    <>
-                      {" · "}
+                <li className={it.page_break_before ? "rc-page-break-before" : undefined}>
+                  <span>
+                    {it.title.trim() && (
                       <InlineEditable
-                        value={it.detail}
-                        target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "detail" }}
+                        value={it.title}
+                        target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "title" }}
                         enabled={inlineEnabled}
                         onCommit={onInlineEdit}
                       >
-                        {renderInlineNodes(it.detail, richOpts)}
+                        <strong>{it.title}</strong>
                       </InlineEditable>
-                    </>
-                  )}
-                </span>
-                {it.date_range && <span className="rc-date">{it.date_range}</span>}
-              </li>
+                    )}
+                    {it.detail.trim() && (
+                      <>
+                        {" · "}
+                        <InlineEditable
+                          value={it.detail}
+                          target={{ kind: "entry", moduleId: mod.id, entryId: it.id, field: "detail" }}
+                          enabled={inlineEnabled}
+                          onCommit={onInlineEdit}
+                        >
+                          {renderInlineNodes(it.detail, richOpts)}
+                        </InlineEditable>
+                      </>
+                    )}
+                  </span>
+                  {it.date_range && <span className="rc-date">{it.date_range}</span>}
+                </li>
+              </React.Fragment>
             ))}
           </ul>
         );
@@ -610,25 +766,31 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     if (!body) return null;
 
     return (
-      <section
-        key={mod.id}
-        className={`rc-section${allowBreak ? " rc-allow-break" : ""} rc-clickable${
-          isActive ? " rc-clickable-active" : ""
-        }`}
-        onClick={() => onSelectModule?.(mod.id, null)}
-      >
-        <h2 className="rc-sec-title">
-          <InlineEditable
-            value={mod.title}
-            target={{ kind: "module", moduleId: mod.id, field: "title" }}
-            enabled={inlineEnabled}
-            onCommit={onInlineEdit}
-          >
-            <span>{mod.title}</span>
-          </InlineEditable>
-        </h2>
-        {body}
-      </section>
+      <div key={mod.id} className="rc-break-group">
+        {mod.page_break_before &&
+          renderBreakSpacer(
+            `mod:${mod.id}`,
+            `「${mod.title}」模块已移至下一页 ↓`
+          )}
+        <section
+          className={`rc-section${allowBreak ? " rc-allow-break" : ""}${
+            mod.page_break_before ? " rc-page-break-before" : ""
+          } rc-clickable${isActive ? " rc-clickable-active" : ""}`}
+          onClick={() => onSelectModule?.(mod.id, null)}
+        >
+          <h2 className="rc-sec-title">
+            <InlineEditable
+              value={mod.title}
+              target={{ kind: "module", moduleId: mod.id, field: "title" }}
+              enabled={inlineEnabled}
+              onCommit={onInlineEdit}
+            >
+              <span>{mod.title}</span>
+            </InlineEditable>
+          </h2>
+          <div className="rc-sec-body">{body}</div>
+        </section>
+      </div>
     );
   };
 
@@ -659,14 +821,90 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     </>
   );
 
+  const handleMetaResizePointerDown = (
+    key: string,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (!onResizeMetaWidth) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cellEl = e.currentTarget.closest(".rc-meta-cell") as HTMLElement | null;
+    const zoom = canvasZoom > 0 ? canvasZoom : 1;
+    const savedW = b.meta_widths?.[key];
+    const measuredW = cellEl ? cellEl.getBoundingClientRect().width / zoom : 160;
+    const startW =
+      typeof savedW === "number" && savedW >= META_WIDTH_MIN
+        ? savedW
+        : Math.round(measuredW);
+    const startX = e.clientX;
+    let latest = Math.max(META_WIDTH_MIN, Math.min(META_WIDTH_MAX, Math.round(startW)));
+    setResizingMeta({ key, width: latest });
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      latest = Math.max(
+        META_WIDTH_MIN,
+        Math.min(META_WIDTH_MAX, Math.round(startW + dx))
+      );
+      setResizingMeta({ key, width: latest });
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setResizingMeta(null);
+      onResizeMetaWidth(key, latest);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const renderMetaResizeHandle = (key: string) => {
+    if (!onResizeMetaWidth) return null;
+    return (
+      <>
+        <div
+          className="rc-meta-resize-handle rc-no-print"
+          data-resize-role="meta-width"
+          data-meta-resize={key}
+          draggable={false}
+          title="左右拖拽调整宽度（高度固定，双击恢复自动宽度）"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDragStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onPointerDown={(e) => handleMetaResizePointerDown(key, e)}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onResizeMetaWidth(key, null);
+          }}
+        />
+        {resizingMeta?.key === key && (
+          <span className="rc-meta-width-badge rc-no-print">
+            {resizingMeta.width}px
+          </span>
+        )}
+      </>
+    );
+  };
+
   const buildDragProps = (key: string) => {
     if (!onReorderMeta) return {};
     return {
-      draggable: true,
+      draggable: !resizingMeta,
       "data-meta-key": key,
       title: "按住拖拽与其他信息项互换位置",
       onClick: (e: React.MouseEvent) => e.stopPropagation(),
       onDragStart: (e: React.DragEvent) => {
+        if (resizingMeta) {
+          e.preventDefault();
+          return;
+        }
         e.stopPropagation();
         setDraggingMetaKey(key);
         e.dataTransfer.effectAllowed = "move";
@@ -699,10 +937,134 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     };
   };
 
+  const effectiveLayout = resolveEffectiveLayout(activeStyle, meta);
+
+  const renderSingleHeaderNode = () => (
+    <header
+      className={`rc-header rc-clickable${photoBoxNode ? " rc-has-photo" : ""}${
+        selectedModuleId === "basics" ? " rc-clickable-active" : ""
+      }`}
+      onClick={() => onSelectModule?.("basics", null)}
+    >
+      <div className="rc-header-main">
+        <div className="rc-name-row">
+          <InlineEditable
+            value={b.name}
+            target={{ kind: "basics", field: "name" }}
+            enabled={inlineEnabled}
+            onCommit={onInlineEdit}
+          >
+            <h1 className="rc-name">{b.name}</h1>
+          </InlineEditable>
+          {b.target_role && (
+            <InlineEditable
+              value={b.target_role}
+              target={{ kind: "basics", field: "target_role" }}
+              enabled={inlineEnabled}
+              onCommit={onInlineEdit}
+            >
+              <span className="rc-role-badge">{b.target_role}</span>
+            </InlineEditable>
+          )}
+        </div>
+        {b.tagline && (
+          <InlineEditable
+            value={b.tagline}
+            target={{ kind: "basics", field: "tagline" }}
+            enabled={inlineEnabled}
+            onCommit={onInlineEdit}
+          >
+            <div className="rc-tagline">{b.tagline}</div>
+          </InlineEditable>
+        )}
+        <div className="rc-meta-lines">
+          {metaItems.length > 0 && (() => {
+            const effectiveHeaderLayout = resizingMeta ? "custom" : headerLayout;
+            const getCellCustomStyle = (key: string): React.CSSProperties | undefined => {
+              if (effectiveHeaderLayout !== "custom") return undefined;
+              const w = resizingMeta?.key === key ? resizingMeta.width : b.meta_widths?.[key];
+              if (typeof w === "number" && w >= META_WIDTH_MIN) {
+                return {
+                  width: `${Math.min(META_WIDTH_MAX, Math.round(w))}px`,
+                  maxWidth: "100%",
+                  flexShrink: 0,
+                };
+              }
+              return undefined;
+            };
+            const cellClassName = (key: string) =>
+              `rc-meta-cell${onReorderMeta ? " rc-meta-cell-draggable" : ""}${
+                onResizeMetaWidth ? " rc-meta-cell-resizable" : ""
+              }${dragOverMetaKey === key ? " rc-meta-cell-dragover" : ""}${
+                draggingMetaKey === key ? " rc-meta-cell-dragging" : ""
+              }${resizingMeta?.key === key ? " rc-meta-cell-resizing" : ""}`;
+
+            if (effectiveHeaderLayout === "inline") {
+              return (
+                <div className="rc-meta-row">
+                  {metaItems.map((item) => (
+                    <span
+                      key={item.key}
+                      data-meta-key={item.key}
+                      className={cellClassName(item.key)}
+                      {...buildDragProps(item.key)}
+                    >
+                      {renderMetaContent(item)}
+                      {renderMetaResizeHandle(item.key)}
+                    </span>
+                  ))}
+                </div>
+              );
+            }
+            if (effectiveHeaderLayout === "custom") {
+              return (
+                <div className="rc-meta-custom">
+                  {metaItems.map((item) => (
+                    <div
+                      key={item.key}
+                      data-meta-key={item.key}
+                      className={cellClassName(item.key)}
+                      style={getCellCustomStyle(item.key)}
+                      {...buildDragProps(item.key)}
+                    >
+                      {renderMetaContent(item)}
+                      {renderMetaResizeHandle(item.key)}
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            return (
+              <div
+                className={`rc-meta-grid ${
+                  effectiveHeaderLayout === "grid2" ? "rc-meta-grid-2" : "rc-meta-grid-3"
+                }`}
+              >
+                {metaItems.map((item) => (
+                  <div
+                    key={item.key}
+                    data-meta-key={item.key}
+                    className={cellClassName(item.key)}
+                    {...buildDragProps(item.key)}
+                  >
+                    {renderMetaContent(item)}
+                    {renderMetaResizeHandle(item.key)}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+      {photoBoxNode}
+    </header>
+  );
+
   return (
     <div
       className="repocv-doc"
       data-template={meta.id}
+      data-layout={effectiveLayout}
       data-font={fontFamily}
       data-header-style={headerStyle}
       data-photo-shape={photoShape}
@@ -716,7 +1078,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
         ref={pageRef}
         style={{ minHeight: `${Math.max(1, minPages) * 297}mm` }}
       >
-        {meta.layout === "sidebar" ? (
+        {effectiveLayout === "sidebar" ? (
           <>
             <aside className="rc-sidebar">
               {photoBoxNode && <div className="rc-side-photo-wrap">{photoBoxNode}</div>}
@@ -744,98 +1106,27 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
                   ))}
                 </div>
               </div>
-              {orderedModules
-                .filter((m) => SIDEBAR_MODULE_TYPES.has(m.type))
-                .map((m) => renderModule(m))}
+              {orderedModules.filter((m) => isLeftColumnModule(m)).map((m) => renderModule(m))}
             </aside>
             <main className="rc-main">
-              {orderedModules
-                .filter((m) => !SIDEBAR_MODULE_TYPES.has(m.type))
-                .map((m) => renderModule(m))}
+              {orderedModules.filter((m) => !isLeftColumnModule(m)).map((m) => renderModule(m))}
             </main>
+          </>
+        ) : effectiveLayout === "banner_two_col" ? (
+          <>
+            {renderSingleHeaderNode()}
+            <div className="rc-banner-grid">
+              <aside className="rc-banner-left">
+                {orderedModules.filter((m) => isLeftColumnModule(m)).map((m) => renderModule(m))}
+              </aside>
+              <main className="rc-banner-right">
+                {orderedModules.filter((m) => !isLeftColumnModule(m)).map((m) => renderModule(m))}
+              </main>
+            </div>
           </>
         ) : (
           <>
-            <header
-              className={`rc-header rc-clickable${photoBoxNode ? " rc-has-photo" : ""}${
-                selectedModuleId === "basics" ? " rc-clickable-active" : ""
-              }`}
-              onClick={() => onSelectModule?.("basics", null)}
-            >
-              <div className="rc-header-main">
-                <div className="rc-name-row">
-                  <InlineEditable
-                    value={b.name}
-                    target={{ kind: "basics", field: "name" }}
-                    enabled={inlineEnabled}
-                    onCommit={onInlineEdit}
-                  >
-                    <h1 className="rc-name">{b.name}</h1>
-                  </InlineEditable>
-                  {b.target_role && (
-                    <InlineEditable
-                      value={b.target_role}
-                      target={{ kind: "basics", field: "target_role" }}
-                      enabled={inlineEnabled}
-                      onCommit={onInlineEdit}
-                    >
-                      <span className="rc-role-badge">{b.target_role}</span>
-                    </InlineEditable>
-                  )}
-                </div>
-                {b.tagline && (
-                  <InlineEditable
-                    value={b.tagline}
-                    target={{ kind: "basics", field: "tagline" }}
-                    enabled={inlineEnabled}
-                    onCommit={onInlineEdit}
-                  >
-                    <div className="rc-tagline">{b.tagline}</div>
-                  </InlineEditable>
-                )}
-                <div className="rc-meta-lines">
-                  {metaItems.length > 0 &&
-                    (headerLayout === "inline" ? (
-                      <div className="rc-meta-row">
-                        {metaItems.map((item) => (
-                          <span
-                            key={item.key}
-                            className={`rc-meta-cell${
-                              onReorderMeta ? " rc-meta-cell-draggable" : ""
-                            }${dragOverMetaKey === item.key ? " rc-meta-cell-dragover" : ""}${
-                              draggingMetaKey === item.key ? " rc-meta-cell-dragging" : ""
-                            }`}
-                            {...buildDragProps(item.key)}
-                          >
-                            {renderMetaContent(item)}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <div
-                        className={`rc-meta-grid ${
-                          headerLayout === "grid2" ? "rc-meta-grid-2" : "rc-meta-grid-3"
-                        }`}
-                      >
-                        {metaItems.map((item) => (
-                          <div
-                            key={item.key}
-                            className={`rc-meta-cell${
-                              onReorderMeta ? " rc-meta-cell-draggable" : ""
-                            }${dragOverMetaKey === item.key ? " rc-meta-cell-dragover" : ""}${
-                              draggingMetaKey === item.key ? " rc-meta-cell-dragging" : ""
-                            }`}
-                            {...buildDragProps(item.key)}
-                          >
-                            {renderMetaContent(item)}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                </div>
-              </div>
-              {photoBoxNode}
-            </header>
+            {renderSingleHeaderNode()}
             <main className="rc-main">{orderedModules.map((m) => renderModule(m))}</main>
           </>
         )}

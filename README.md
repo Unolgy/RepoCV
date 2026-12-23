@@ -9,13 +9,13 @@
 2. **Layer 2：一库多版简历管理（Resume Versions）**  
    基于同一份事实库派生多份岗位定制版本（包括一键中英双语版与 JD 定向 1/2 页版），独立控制模块排序、显隐、条目内容、模板与样式参数，配备前端 Undo/Redo 历史栈、服务端持久化快照、跨版本可视化 Diff 同步与 JSON 导入导出备份。
 3. **Layer 3：前后端单一真相源（SSOT）A4 渲染引擎**  
-   前后端共享 `shared/templates/` 下的纯 CSS 与 `@page { size: A4; margin: 0; }` 契约。内置 **10 套中文 A4 精品模板** 并支持上传简历 PDF/图片 AI 自动识别复刻版式风格；通过**常驻 Playwright Chromium 浏览器池**（或系统无头 Edge/Chrome 兜底）导出文字 100% 可复制的矢量 A4 PDF，并立即由 PyMuPDF 自动验页。
+   前后端共享 `shared/templates/` 下的纯 CSS 与 `@page { size: A4; margin: 0; }` 契约。内置 **10 套中文 A4 精品模板** 与 **4 大解耦版面骨架**（单栏 / 左侧栏 / 顶栏双列 / 左轴线双栏），支持上传简历 PDF/图片 AI 自动识别复刻版式风格并采用 SQLite 持久化缓存识别结果；通过**常驻 Playwright Chromium 浏览器池**（或系统无头 Edge/Chrome 兜底）导出文字 100% 可复制的矢量 A4 PDF，并立即由 PyMuPDF 自动验页。
 
 ## 核心功能模块
 
 - **Git 仓库深读取证**：绑定 GitHub（PAT / `gh` CLI）、Gitee 或本地 Git 目录，经「盘点分档（S/A/skip）→ 按上下文预算读码 → 真人 STAR 合成与反 AI 味净化」三段式漏斗入库，全程 SSE 实时推送。
 - **个人文件夹多模态识别 & 旧简历一键导入**：网页批量拖拽或本地路径直扫，按 SHA256 增量去重；支持一键将旧简历（PDF / DOCX / Markdown / TXT）结构化解析为完整可编辑简历，并支持 1 寸证件照自动居中裁剪、证书与成绩单提取。
-- **高效率三栏可视化编辑器**：左/右双栏独立折叠与拖拽调宽、TopBar 分组防溢出、A4 画布**双击原地编辑**、**一键隐私脱敏**视图（分享截图/导出脱敏副本不改原数据）、`297mm` 分页红线预警、L1 样式无损收敛与 L2 孤字压行 Diff 一键采纳。
+- **高效率三栏可视化编辑器**：左/右双栏独立折叠与拖拽调宽、TopBar 分组防溢出、A4 画布**双击原地编辑**、顶部个人信息块**水平拖拽自定义宽度**（高度固定不拉伸，支持与 2/3 列网格及紧凑行排自由切换）、多级要点缩进（1–3 级）与 **12 种可切换项目符号**、**一键隐私脱敏**视图（分享截图/导出脱敏副本不改原数据）、`297mm` 分页红线预警、L1 样式无损收敛与 L2 孤字压行 Diff 一键采纳。
 - **AI 助手与双语改写**：接入 OpenAI 兼容 `stream=True` 实时逐字流式对话、全文上下文 `patch_batch` 修改建议卡片（逐条或一键采纳并支持撤销）、安全 Markdown 渲染（零裸 `**`）、JD 语义改写与一键中英双语简历派生。
 - **求职全闭环（JD · 看板 · 模拟面试）**：
   - JD 四维 ATS 匹配评分、跨岗位关键词识别、Top-3 项目排序推荐与 80–160 字 HR 开场白；
@@ -32,7 +32,7 @@ RepoCV/
 ├── backend/              # FastAPI + SQLAlchemy 2.0 (SQLite WAL) + Playwright Pool + FastMCP
 │   └── app/mcp_server/   # repocv-mcp 服务端（6 Tools + 3 Resources）
 ├── frontend/             # React 19 + TypeScript (Strict) + Vite + Tailwind + Zustand + dnd-kit
-├── scripts/              # 一键启动与 PDF 独立验页脚本
+├── scripts/              # 一键启动脚本
 ├── Dockerfile            # 多阶段单进程生产镜像（前端构建 + Python + Chromium + CJK 字体）
 ├── docker-compose.yml    # 一键容器化部署配置
 └── data/                 # 本地 SQLite 数据库、裁剪证件照与导出文件（默认忽略）
@@ -97,26 +97,3 @@ docker compose up -d --build
 
 暴露的核心 Tools：`scan_git_repos`、`ingest_local_folder`、`query_fact_vault`、`tailor_resume_for_jd`、`export_resume_pdf`、`lint_resume_quality`。  
 暴露的 Resources：`repocv://facts/summary`、`repocv://resumes`、`repocv://templates`。
-
-## 运行测试
-
-### 后端 `pytest`
-
-```bash
-cd backend
-PYTHONUTF8=1 WSLENV=PYTHONUTF8 timeout 180 /mnt/d/anaconda/anaconda/envs/pytorch/python.exe -u -m pytest -v < /dev/null
-```
-
-### 前端类型检查、单测与构建
-
-```bash
-cd frontend
-export PATH="$HOME/.local/node-v22/bin:$PATH"
-npx tsc --noEmit && npx vitest run && npm run build
-```
-
-### 独立 PDF 验页工具
-
-```bash
-python3 scripts/verify_pdf.py <输出.pdf> --expected-pages 1
-```

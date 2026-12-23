@@ -30,6 +30,8 @@ import {
   FileText,
   GripVertical,
   ImagePlus,
+  IndentDecrease,
+  IndentIncrease,
   LayoutGrid,
   Plus,
   PlusCircle,
@@ -45,19 +47,24 @@ import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { FactItem, FactType } from "../../types/fact";
 import type {
+  BulletMarker,
   BulletsStyle,
   HeaderAlign,
   HeaderLayout,
+  ModuleColumn,
+  ModuleDisplayMode,
   PhotoPosition,
   PhotoShape,
   ResumeEntryItem,
   ResumeModule,
   TextAlign,
 } from "../../types/resume";
+import { PER_BULLET_MARKER_OPTIONS } from "../../engine/bulletMarkers";
+import { getTemplateMeta, resolveEffectiveLayout } from "../../engine/templateLoader";
 import { buildOrderedBasicsMeta } from "../../engine/basicsMeta";
 import { DateRangeInput } from "./DateRangeInput";
 import { FactEvidenceBadge, SOURCE_TYPE_LABELS } from "./FactEvidenceBadge";
-import { ModuleManagerPanel } from "./ModuleManagerPanel";
+import { ModuleManagerPanel, type StructurePreset } from "./ModuleManagerPanel";
 import { RichTextToolbar, type ActiveTextFieldTarget } from "./RichTextToolbar";
 
 const FACT_TYPE_LABELS: Record<FactType, string> = {
@@ -163,11 +170,14 @@ const ResumeEditorPane: React.FC = () => {
   const toggleFactRefOnBullet = useResumeStore((s) => s.toggleFactRefOnBullet);
   const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
   const resetBasicsMetaOrder = useResumeStore((s) => s.resetBasicsMetaOrder);
+  const setBasicsMetaWidth = useResumeStore((s) => s.setBasicsMetaWidth);
+  const resetBasicsMetaWidths = useResumeStore((s) => s.resetBasicsMetaWidths);
 
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
   const selectedEntryId = useWorkbenchStore((s) => s.selectedEntryId);
   const focusItem = useWorkbenchStore((s) => s.focusItem);
   const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
+  const templates = useWorkbenchStore((s) => s.templates);
 
   const facts = useVaultStore((s) => s.facts);
   const factsById = useVaultStore((s) => s.factsById);
@@ -192,6 +202,28 @@ const ResumeEditorPane: React.FC = () => {
   }
 
   const sortedModules = [...doc.modules].sort((a, b) => a.order - b.order);
+  const activeMeta = getTemplateMeta(doc.style.template_id, templates);
+  const effectiveLayout = resolveEffectiveLayout(doc.style, activeMeta);
+  const isDualColumn = effectiveLayout === "sidebar" || effectiveLayout === "banner_two_col";
+
+  const handleApplyStructurePreset = (preset: StructurePreset) => {
+    updateDocument((draft) => {
+      const rank = new Map<string, number>();
+      preset.order.forEach((t, i) => rank.set(t, i));
+      const sorted = [...draft.modules].sort((a, b) => {
+        const ra = rank.has(a.type) ? rank.get(a.type)! : 100 + a.order;
+        const rb = rank.has(b.type) ? rank.get(b.type)! : 100 + b.order;
+        return ra - rb;
+      });
+      sorted.forEach((m, idx) => {
+        m.order = idx;
+        if (m.items.length > 0 || m.content.trim()) {
+          m.visible = preset.visibleTypes.includes(m.type);
+        }
+      });
+      draft.modules = sorted;
+    }, true);
+  };
   const photoUrl = doc.basics.photo_asset_id
     ? `/api/v1/assets/${doc.basics.photo_asset_id}/file?variant=cropped`
     : "";
@@ -270,6 +302,7 @@ const ResumeEditorPane: React.FC = () => {
               const id = addCustomModule(title);
               focusItem(id);
             }}
+            onApplyStructurePreset={handleApplyStructurePreset}
           />
         )}
 
@@ -437,17 +470,19 @@ const ResumeEditorPane: React.FC = () => {
                 <div className="space-y-1.5 text-[10.5px]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="shrink-0 text-slate-500">信息排布</span>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap justify-end gap-1">
                       {(
                         [
                           ["grid3", "3 列网格"],
                           ["grid2", "2 列网格"],
                           ["inline", "紧凑行排"],
+                          ["custom", "自定义宽"],
                         ] as Array<[HeaderLayout, string]>
                       ).map(([mode, label]) => (
                         <button
                           key={mode}
                           type="button"
+                          data-testid={`header-layout-${mode}`}
                           onClick={() => updateStyle({ header_layout: mode })}
                           className={`rounded px-1.5 py-0.5 text-[10px] ${
                             (doc.style.header_layout || "grid3") === mode
@@ -515,15 +550,31 @@ const ResumeEditorPane: React.FC = () => {
                 </div>
 
                 <div className="space-y-1 border-t border-slate-200/70 pt-2">
-                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
                     <span>信息顺序（拖动调位）</span>
-                    <span className="text-[9.5px] text-slate-400">画布也可直接拖</span>
+                    <div className="flex items-center gap-1.5">
+                      {Object.keys(doc.basics.meta_widths || {}).length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="reset-meta-widths"
+                          onClick={resetBasicsMetaWidths}
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[9.5px] text-slate-500 hover:text-slate-800"
+                        >
+                          重置宽度
+                        </button>
+                      )}
+                      <span className="text-[9.5px] text-slate-400">画布右边缘可拉宽</span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1">
                     {buildOrderedBasicsMeta(doc.basics).map((item) => {
                       const chipText = item.label || item.display.slice(0, 8);
                       const isOver = dragOverMetaKey === item.key;
                       const isDragging = dragMetaKey === item.key;
+                      const customW = doc.basics.meta_widths?.[item.key];
+                      const showWidthInput =
+                        (doc.style.header_layout || "grid3") === "custom" ||
+                        typeof customW === "number";
                       return (
                         <div
                           key={item.key}
@@ -555,14 +606,49 @@ const ResumeEditorPane: React.FC = () => {
                             setDragOverMetaKey(null);
                           }}
                           title={`${item.label ? `${item.label}：` : ""}${item.display}`}
-                          className={`flex cursor-grab items-center gap-1 rounded border bg-white px-1.5 py-1 text-[10.5px] transition active:cursor-grabbing ${
+                          className={`flex cursor-grab items-center justify-between gap-1 rounded border bg-white px-1.5 py-1 text-[10.5px] transition active:cursor-grabbing ${
                             isOver
                               ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
                               : "border-slate-200 text-slate-700 hover:border-slate-300"
                           } ${isDragging ? "opacity-45" : ""}`}
                         >
-                          <GripVertical className="h-3 w-3 shrink-0 text-slate-400" />
-                          <span className="truncate">{chipText}</span>
+                          <div className="flex min-w-0 items-center gap-1">
+                            <GripVertical className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span className="truncate">{chipText}</span>
+                          </div>
+                          {showWidthInput && (
+                            <div
+                              className="flex shrink-0 items-center gap-0.5 text-[9.5px] text-slate-400"
+                              onClick={(e) => e.stopPropagation()}
+                              onMouseDown={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="number"
+                                min={60}
+                                max={560}
+                                step={10}
+                                placeholder="自动"
+                                value={typeof customW === "number" ? customW : ""}
+                                onDragStart={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  if (!raw) {
+                                    setBasicsMetaWidth(item.key, null);
+                                  } else {
+                                    const num = Number(raw);
+                                    if (Number.isFinite(num) && num >= 60) {
+                                      setBasicsMetaWidth(item.key, num);
+                                    }
+                                  }
+                                }}
+                                className="w-11 rounded border border-slate-200 bg-slate-50 px-1 py-0 text-right text-[9.5px] text-slate-700 tabular-nums focus:border-[#0f6eb4] focus:bg-white focus:outline-none"
+                              />
+                              <span>px</span>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -823,6 +909,25 @@ const ResumeEditorPane: React.FC = () => {
                     if (target) target.text_align = align;
                   })
                 }
+                isDualColumn={isDualColumn}
+                onSetModuleColumn={(col) =>
+                  updateDocument((d) => {
+                    const target = d.modules.find((m) => m.id === mod.id);
+                    if (target) target.column = col;
+                  })
+                }
+                onSetModuleDisplayMode={(dm) =>
+                  updateDocument((d) => {
+                    const target = d.modules.find((m) => m.id === mod.id);
+                    if (target) target.display_mode = dm;
+                  })
+                }
+                onTogglePageBreak={() =>
+                  updateDocument((d) => {
+                    const target = d.modules.find((m) => m.id === mod.id);
+                    if (target) target.page_break_before = !target.page_break_before;
+                  })
+                }
                 onUpdateItem={(itemId, updater) =>
                   updateDocument((d) => {
                     const item = d.modules
@@ -863,6 +968,10 @@ interface SortableModuleCardProps {
   onRename: (title: string) => void;
   onUpdateSummary: (content: string) => void;
   onSetModuleAlign: (align: TextAlign) => void;
+  isDualColumn: boolean;
+  onSetModuleColumn: (col: ModuleColumn) => void;
+  onSetModuleDisplayMode: (mode: ModuleDisplayMode) => void;
+  onTogglePageBreak: () => void;
   onAddItem: () => void;
   onRemoveItem: (itemId: string) => void;
   onMoveItem: (itemId: string, dir: "up" | "down") => void;
@@ -888,6 +997,10 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
   onRename,
   onUpdateSummary,
   onSetModuleAlign,
+  isDualColumn,
+  onSetModuleColumn,
+  onSetModuleDisplayMode,
+  onTogglePageBreak,
   onAddItem,
   onRemoveItem,
   onMoveItem,
@@ -981,6 +1094,81 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
         <div className="space-y-3 border-t border-slate-100 p-3">
           <FieldInput label="模块标题" value={module.title} onChange={onRename} />
 
+          {/* 结构与展示选项（分栏位置 / 呈现形态 / 手动分页） */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-100 bg-slate-50/70 px-2 py-1.5 text-[10.5px]">
+            {isDualColumn && (
+              <div className="flex items-center gap-1" data-testid="module-column-toggle">
+                <span className="text-slate-500">栏位</span>
+                {(
+                  [
+                    ["auto", "自动"],
+                    ["left", "左栏"],
+                    ["right", "主栏"],
+                  ] as const
+                ).map(([col, lbl]) => (
+                  <button
+                    key={col}
+                    type="button"
+                    data-testid={`module-col-${col}`}
+                    onClick={() => onSetModuleColumn(col)}
+                    className={`rounded px-1.5 py-0.5 transition ${
+                      (module.column || "auto") === col
+                        ? "bg-[#0f6eb4] text-white"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            )}
+            {(module.type === "skills" ||
+              module.type === "awards" ||
+              module.type === "certifications") && (
+              <div className="flex items-center gap-1" data-testid="module-display-mode">
+                <span className="text-slate-500">形态</span>
+                {(module.type === "skills"
+                  ? ([
+                      ["default", "列表"],
+                      ["pills", "胶囊"],
+                      ["grid2", "双列"],
+                    ] as const)
+                  : ([
+                      ["default", "单列"],
+                      ["grid2", "双列"],
+                    ] as const)
+                ).map(([dm, lbl]) => (
+                  <button
+                    key={dm}
+                    type="button"
+                    data-testid={`display-mode-${dm}`}
+                    onClick={() => onSetModuleDisplayMode(dm)}
+                    className={`rounded px-1.5 py-0.5 transition ${
+                      (module.display_mode || "default") === dm
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            )}
+            <label
+              className="ml-auto inline-flex cursor-pointer items-center gap-1 text-slate-600"
+              title="将整个模块（含模块标题）移到下一页开头"
+            >
+              <input
+                type="checkbox"
+                data-testid={`module-page-break-${module.id}`}
+                checked={Boolean(module.page_break_before)}
+                onChange={onTogglePageBreak}
+                className="rounded border-slate-300 accent-[#0f6eb4]"
+              />
+              从新页开始
+            </label>
+          </div>
+
           {module.type === "summary" || module.type === "hobbies" ? (
             <BoldTextarea
               label={module.type === "hobbies" ? "兴趣爱好内容" : "自我评价内容"}
@@ -1025,6 +1213,11 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                       <span className="truncate text-[11px] font-semibold text-slate-700">
                         {item.school || item.category || item.title || "未命名条目"}
                       </span>
+                      {item.page_break_before && (
+                        <span className="shrink-0 rounded bg-sky-100 px-1 text-[9.5px] font-medium text-[#0f6eb4]">
+                          新页
+                        </span>
+                      )}
                       {item.hidden && (
                         <span className="shrink-0 rounded bg-slate-200 px-1 text-[9.5px] text-slate-500">
                           已隐藏
@@ -1032,6 +1225,28 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        data-testid={`entry-page-break-${item.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateItem(item.id, (it) => {
+                            it.page_break_before = !it.page_break_before;
+                          });
+                        }}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                          item.page_break_before
+                            ? "bg-[#0f6eb4] text-white"
+                            : "text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                        }`}
+                        title={
+                          item.page_break_before
+                            ? "已设置此条目从新页开始（点击取消）"
+                            : "让此单条项目/经历从下一页开头显示（本页写不下时使用）"
+                        }
+                      >
+                        {item.page_break_before ? "已换页" : "移至下页"}
+                      </button>
                       <button
                         type="button"
                         disabled={itemIdx === 0}
@@ -1211,6 +1426,20 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
                             }
                           />
                         </div>
+                        <div className="col-span-2">
+                          <FieldInput
+                            label="技术栈标签（逗号分隔，可选）"
+                            value={(item.tech_tags || []).join("，")}
+                            onChange={(v) =>
+                              onUpdateItem(item.id, (it) => {
+                                it.tech_tags = v
+                                  .split(/[、,，/]+/)
+                                  .map((t) => t.trim())
+                                  .filter(Boolean);
+                              })
+                            }
+                          />
+                        </div>
                       </div>
                       <BoldTextarea
                         label="一句话背景（可选）"
@@ -1229,41 +1458,68 @@ const SortableModuleCard: React.FC<SortableModuleCardProps> = ({
 
                       {/* 经历要点与来源 */}
                       <div className="space-y-2 pt-1">
-                        {item.bullets.map((b, bIdx) => (
-                          <div key={b.id} className="rounded border border-slate-200 bg-white p-2">
-                            <BulletEditorRow
-                              index={bIdx}
-                              fieldLabel={`${module.title} · 要点 ${bIdx + 1}`}
-                              value={b.text}
-                              hasUnconfirmed={b.has_unconfirmed || b.text.includes("【待确认】")}
-                              slopWarnings={b.slop_warnings}
-                              factRefs={b.fact_refs}
-                              factsById={factsById}
-                              allFacts={allFacts}
-                              bulletsStyle={item.bullets_style || "disc"}
-                              onSetBulletsStyle={(bs) =>
-                                onUpdateItem(item.id, (it) => { it.bullets_style = bs; })
-                              }
-                              textAlign={item.text_align || "left"}
-                              onSetTextAlign={(a) =>
-                                onUpdateItem(item.id, (it) => { it.text_align = a; })
-                              }
-                              onFocusField={(t) => {
-                                onSelectEntry(item.id);
-                                onFocusField(t);
-                              }}
-                              onSelectionChange={onSelectionChange}
-                              onChange={(text) =>
-                                onUpdateItem(item.id, (it) => {
-                                  const target = it.bullets.find((x) => x.id === b.id);
-                                  if (target) target.text = text;
-                                })
-                              }
-                              onRemove={() => onRemoveBullet(item.id, b.id)}
-                              onToggleRef={(fid) => onToggleFactRef(item.id, b.id, fid)}
-                            />
-                          </div>
-                        ))}
+                        {item.bullets.map((b, bIdx) => {
+                          const indentLvl: 0 | 1 | 2 =
+                            b.indent === 2 ? 2 : b.indent === 1 ? 1 : 0;
+                          return (
+                            <div
+                              key={b.id}
+                              className={`rounded border border-slate-200 bg-white p-2 transition-all ${
+                                indentLvl === 2
+                                  ? "ml-6 border-l-2 border-l-sky-300"
+                                  : indentLvl === 1
+                                  ? "ml-3 border-l-2 border-l-sky-400"
+                                  : ""
+                              }`}
+                            >
+                              <BulletEditorRow
+                                index={bIdx}
+                                fieldLabel={`${module.title} · 要点 ${bIdx + 1}`}
+                                value={b.text}
+                                indent={indentLvl}
+                                onChangeIndent={(next) =>
+                                  onUpdateItem(item.id, (it) => {
+                                    const target = it.bullets.find((x) => x.id === b.id);
+                                    if (target) target.indent = next;
+                                  })
+                                }
+                                marker={b.marker || "auto"}
+                                onChangeMarker={(nextMarker) =>
+                                  onUpdateItem(item.id, (it) => {
+                                    const target = it.bullets.find((x) => x.id === b.id);
+                                    if (target) target.marker = nextMarker;
+                                  })
+                                }
+                                hasUnconfirmed={b.has_unconfirmed || b.text.includes("【待确认】")}
+                                slopWarnings={b.slop_warnings}
+                                factRefs={b.fact_refs}
+                                factsById={factsById}
+                                allFacts={allFacts}
+                                bulletsStyle={item.bullets_style || "disc"}
+                                onSetBulletsStyle={(bs) =>
+                                  onUpdateItem(item.id, (it) => { it.bullets_style = bs; })
+                                }
+                                textAlign={item.text_align || "left"}
+                                onSetTextAlign={(a) =>
+                                  onUpdateItem(item.id, (it) => { it.text_align = a; })
+                                }
+                                onFocusField={(t) => {
+                                  onSelectEntry(item.id);
+                                  onFocusField(t);
+                                }}
+                                onSelectionChange={onSelectionChange}
+                                onChange={(text) =>
+                                  onUpdateItem(item.id, (it) => {
+                                    const target = it.bullets.find((x) => x.id === b.id);
+                                    if (target) target.text = text;
+                                  })
+                                }
+                                onRemove={() => onRemoveBullet(item.id, b.id)}
+                                onToggleRef={(fid) => onToggleFactRef(item.id, b.id, fid)}
+                              />
+                            </div>
+                          );
+                        })}
                         <button
                           type="button"
                           onClick={() => onAddBullet(item.id)}
@@ -1298,6 +1554,10 @@ interface BulletEditorRowProps {
   index: number;
   fieldLabel: string;
   value: string;
+  indent: 0 | 1 | 2;
+  onChangeIndent: (next: 0 | 1 | 2) => void;
+  marker: BulletMarker;
+  onChangeMarker: (next: BulletMarker) => void;
   hasUnconfirmed: boolean;
   slopWarnings: string[];
   factRefs: string[];
@@ -1318,6 +1578,10 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   index,
   fieldLabel,
   value,
+  indent,
+  onChangeIndent,
+  marker,
+  onChangeMarker,
   hasUnconfirmed,
   slopWarnings,
   factRefs,
@@ -1357,8 +1621,52 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[10px] font-medium text-slate-400">要点 {index + 1}</span>
         <div className="flex items-center gap-1">
+          <span className="text-[10px] font-medium text-slate-400">要点 {index + 1}</span>
+          {indent > 0 && (
+            <span
+              data-testid="bullet-level-badge"
+              className="rounded bg-sky-50 px-1 py-0.2 text-[9.5px] font-medium text-[#0f6eb4]"
+            >
+              {indent === 2 ? "三级" : "二级"}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            data-testid="bullet-outdent-btn"
+            disabled={indent === 0}
+            onClick={() => onChangeIndent((indent > 0 ? indent - 1 : 0) as 0 | 1 | 2)}
+            className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-25"
+            title="左移一级 (Shift+Tab)"
+          >
+            <IndentDecrease className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            data-testid="bullet-indent-btn"
+            disabled={indent >= 2}
+            onClick={() => onChangeIndent((indent < 2 ? indent + 1 : 2) as 0 | 1 | 2)}
+            className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-25"
+            title="后移一格 / 子要点 (Tab)"
+          >
+            <IndentIncrease className="h-3 w-3" />
+          </button>
+          <select
+            aria-label="选择该条要点符号"
+            data-testid="bullet-marker-select"
+            value={marker}
+            onChange={(e) => onChangeMarker(e.target.value as BulletMarker)}
+            title="自定义这条要点的前置符号（• / ◦ / (1) / ① / a. / 无 等）"
+            className="rounded border border-slate-200 bg-slate-50 px-1 py-0.2 text-[9.5px] text-slate-600 outline-none focus:border-[#0f6eb4]"
+          >
+            {PER_BULLET_MARKER_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.short}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             disabled={rewriting}
@@ -1428,6 +1736,16 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
           })
         }
         onClick={onSelectionChange}
+        onKeyDown={(e) => {
+          if (e.key === "Tab") {
+            e.preventDefault();
+            if (e.shiftKey) {
+              if (indent > 0) onChangeIndent((indent - 1) as 0 | 1 | 2);
+            } else if (indent < 2) {
+              onChangeIndent((indent + 1) as 0 | 1 | 2);
+            }
+          }
+        }}
         onKeyUp={onSelectionChange}
         onSelect={onSelectionChange}
         onChange={(e) => {

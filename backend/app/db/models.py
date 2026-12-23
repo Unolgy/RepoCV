@@ -72,6 +72,7 @@ class FactItem(Base):
     )
 
 
+
 class FactConflict(Base):
     """Layer 1：跨源信息冲突记录与 Diff 合并队列。"""
 
@@ -136,6 +137,7 @@ class ResumeVersion(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
 
     snapshots: Mapped[list[ResumeSnapshot]] = relationship(
         back_populates="resume", cascade="all, delete-orphan"
@@ -237,6 +239,7 @@ class JobApplication(Base):
     )
 
 
+
 class MockInterviewSession(Base):
     """AI 互动模拟面试会话记录（多轮追问、三维度评分与综合报告）。"""
 
@@ -258,6 +261,22 @@ class MockInterviewSession(Base):
     max_rounds: Mapped[int] = mapped_column(Integer, default=4)
     messages_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     report_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class AiResultCache(Base):
+    """SQLite 持久化 AI 识别与翻译结果缓存（按任务+内容哈希+模型签名命中）。"""
+
+    __tablename__ = "ai_result_cache"
+
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_type: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
+    model_signature: Mapped[str] = mapped_column(String(160), default="")
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    hit_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow

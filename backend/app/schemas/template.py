@@ -64,4 +64,5 @@ class TemplateRecognizeResponse(BaseModel):
     style_config: StyleConfig
     detected_features: list[str] = Field(default_factory=list)
     used_vlm: bool = False
+    cached: bool = False
     preview_summary: str = ""

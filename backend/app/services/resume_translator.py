@@ -9,6 +9,7 @@ from typing import Literal
 from sqlalchemy.orm import Session
 
 from app.schemas.resume import ResumeDocument
+from app.services.ai_cache import build_cache_key, get_cached_result, set_cached_result
 from app.services.llm_client import LlmClient
 
 _MODULE_TITLE_ZH_EN: dict[str, str] = {
@@ -147,7 +148,16 @@ def translate_resume_document(
         return cloned, "dictionary_fallback"
 
     llm = LlmClient(db)
+    sig = llm.text_model_signature()
+    cache_payload = json.dumps({"lang": target_lang, "texts": texts}, ensure_ascii=False).encode("utf-8")
+    cache_key = build_cache_key("resume_translate", cache_payload, sig, "v1")
+
     if llm.is_text_configured():
+        cached = get_cached_result(db, cache_key)
+        if cached and isinstance(cached.get("items"), list) and len(cached["items"]) == len(texts):
+            _apply_strings(cloned, paths, [str(x) for x in cached["items"]])
+            return cloned, "llm_cached"
+
         lang_desc = "地道专业的美式英文技术简历（使用 Built/Designed/Reduced 等强动词，无中式英语）" if target_lang == "en" else "简洁专业的中文工程简历"
         translated_all: list[str] = []
         batch_size = 24
@@ -159,7 +169,7 @@ def translate_resume_document(
                 "必须严格保留所有 `**加粗**` 标记、数字、百分比、专有技术名词（Python/FastAPI/ClickHouse 等）与 `【待确认】` 占位符，数组长度必须与输入完全一致。"
                 '只输出 JSON：{"items":["...","..."]}。',
                 json.dumps(batch, ensure_ascii=False),
-                temperature=0.15,
+                temperature=0.0,
             )
             items = parsed.get("items") if isinstance(parsed, dict) else None
             if isinstance(items, list) and len(items) == len(batch):
@@ -169,6 +179,13 @@ def translate_resume_document(
                 break
         if ok and len(translated_all) == len(texts):
             _apply_strings(cloned, paths, translated_all)
+            set_cached_result(
+                db,
+                cache_key,
+                task_type="resume_translate",
+                model_signature=sig,
+                payload={"items": translated_all},
+            )
             return cloned, "llm"
 
     fallback_vals = [_dict_translate_text(t, target_lang) for t in texts]

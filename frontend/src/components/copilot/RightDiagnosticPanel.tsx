@@ -350,6 +350,31 @@ export const RightDiagnosticPanel: React.FC = () => {
                 <Sparkles className="h-3.5 w-3.5" />
                 {planning ? "测算中..." : "自动微调排版间距"}
               </button>
+              {metrics.overflowMm <= 0.5 && metrics.fillPercent > 0 && metrics.fillPercent < 82 && doc && (
+                <button
+                  type="button"
+                  data-testid="golden-stretch-btn"
+                  onClick={() => {
+                    const s = doc.style;
+                    const factor = metrics.fillPercent < 68 ? 1.2 : 1.08;
+                    updateStyle(
+                      {
+                        font_size_pt: Math.min(10.6, Number((s.font_size_pt + (factor > 1.1 ? 0.5 : 0.3)).toFixed(1))),
+                        line_height: Math.min(1.62, Number((s.line_height + (factor > 1.1 ? 0.1 : 0.06)).toFixed(2))),
+                        section_gap_px: Math.min(18, Math.round(s.section_gap_px + (factor > 1.1 ? 5 : 3))),
+                        entry_gap_px: Math.min(14, Math.round(s.entry_gap_px + (factor > 1.1 ? 3 : 2))),
+                        margin_top_mm: Math.min(18, Number((s.margin_top_mm + (factor > 1.1 ? 3 : 1.5)).toFixed(1))),
+                        margin_bottom_mm: Math.min(17, Number((s.margin_bottom_mm + (factor > 1.1 ? 3 : 1.5)).toFixed(1))),
+                      },
+                      true
+                    );
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100/70"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  一键黄金舒展（目标 88%–94%）
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleLoadL2Diffs()}
