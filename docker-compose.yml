@@ -1,0 +1,21 @@
+services:
+  repocv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: repocv
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - REPOCV_HOST=0.0.0.0
+      - REPOCV_PORT=8765
+      - REPOCV_DATA_DIR=/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

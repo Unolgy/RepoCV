@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import config
@@ -18,6 +18,12 @@ from app.db.session import get_db
 from app.schemas.resume import ResumeDocument, StyleConfig
 from app.schemas.template import PdfExportResponse, TemplateMeta, TemplateRecognizeResponse
 from app.services.anti_slop_guard import lint_document
+from app.services.export_formats import (
+    apply_privacy_mask,
+    export_resume_to_docx,
+    export_resume_to_markdown,
+    pdf_to_highres_png,
+)
 from app.services.pdf_exporter import export_html_to_pdf
 from app.services.renderer import file_to_data_uri, load_template_manifest, render_resume_html
 from app.services.template_recognizer import recognize_template_from_bytes
@@ -41,14 +47,39 @@ def _make_asset_resolver(db: Session):
     return _resolve
 
 
-def _resolve_photo_data_uri(db: Session, photo_asset_id: str | None) -> str | None:
+def _resolve_photo_path(db: Session, photo_asset_id: str | None) -> Path | None:
     if not photo_asset_id:
         return None
     asset = db.get(IngestedAsset, photo_asset_id)
     if not asset:
         return None
     path = Path(asset.cropped_path or asset.stored_path)
-    return file_to_data_uri(path)
+    return path if path.is_file() else None
+
+
+def _resolve_photo_data_uri(db: Session, photo_asset_id: str | None) -> str | None:
+    path = _resolve_photo_path(db, photo_asset_id)
+    return file_to_data_uri(path) if path else None
+
+
+def _prepare_doc_for_export(
+    db: Session,
+    row: ResumeVersion,
+    *,
+    template_id: str | None = None,
+    privacy_mask: bool = False,
+    mask_identity: bool = False,
+) -> tuple[ResumeDocument, StyleConfig, Path | None, str]:
+    doc = ResumeDocument.model_validate(row.document_json)
+    style = StyleConfig.model_validate(row.style_config_json)
+    if template_id:
+        style.template_id = template_id  # type: ignore[assignment]
+    doc.style = style
+    if privacy_mask:
+        doc = apply_privacy_mask(doc, mask_identity=mask_identity)
+    photo_path = _resolve_photo_path(db, doc.basics.photo_asset_id)
+    name_suffix = "-脱敏版" if privacy_mask else ""
+    return doc, style, photo_path, name_suffix
 
 
 @router.get("/templates", response_model=list[TemplateMeta])
@@ -106,13 +137,21 @@ def export_pdf_with_report(
     resume_id: str,
     allow_unconfirmed: bool = Query(default=False),
     template_id: str | None = Query(default=None),
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> PdfExportResponse | JSONResponse:
     """导出纯矢量 A4 PDF，返回 PyMuPDF 验页报告与下载 URL（同步函数以安全运行 Playwright）。"""
     row = db.get(ResumeVersion, resume_id)
     if not row:
         raise HTTPException(status_code=404, detail="简历版本不存在")
-    doc = ResumeDocument.model_validate(row.document_json)
+    doc, style, photo_path, name_suffix = _prepare_doc_for_export(
+        db,
+        row,
+        template_id=template_id,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
+    )
     report_lint = lint_document(doc)
     unconfirmed_issues = [i.model_dump() for i in report_lint.issues if i.category == "unconfirmed"]
     if unconfirmed_issues and not allow_unconfirmed:
@@ -125,15 +164,11 @@ def export_pdf_with_report(
             },
         )
 
-    style = StyleConfig.model_validate(row.style_config_json)
-    if template_id:
-        style.template_id = template_id  # type: ignore[assignment]
-
-    photo_uri = _resolve_photo_data_uri(db, doc.basics.photo_asset_id)
+    photo_uri = file_to_data_uri(photo_path) if photo_path else None
     html_text = render_resume_html(
         doc,
         style,
-        title=row.title,
+        title=f"{row.title}{name_suffix}",
         editable=False,
         highlight_unconfirmed=False,
         photo_data_uri=photo_uri,
@@ -151,7 +186,7 @@ def export_pdf_with_report(
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败: {exc}") from exc
 
-    friendly_name = urllib.parse.quote(_safe_filename(row.title, "pdf"))
+    friendly_name = urllib.parse.quote(_safe_filename(f"{row.title}{name_suffix}", "pdf"))
     return PdfExportResponse(
         download_url=f"/api/v1/exports/{out_pdf.name}?download_name={friendly_name}",
         verify=verify,
@@ -164,6 +199,8 @@ def export_pdf_stream(
     resume_id: str,
     allow_unconfirmed: bool = Query(default=False),
     template_id: str | None = Query(default=None),
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
     """直接导出并下载纯矢量 A4 PDF，验页结果写入响应头 X-RepoCV-Verify。"""
@@ -171,18 +208,141 @@ def export_pdf_stream(
         resume_id=resume_id,
         allow_unconfirmed=allow_unconfirmed,
         template_id=template_id,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
         db=db,
     )
     if isinstance(result, JSONResponse):
         return result
     row = db.get(ResumeVersion, resume_id)
-    download_name = _safe_filename(row.title if row else "resume", "pdf")
+    suffix = "-脱敏版" if privacy_mask else ""
+    download_name = _safe_filename(f"{row.title if row else 'resume'}{suffix}", "pdf")
     pdf_path = config.exports_dir / result.verify.file_name
     headers = {
         "X-RepoCV-Verify": urllib.parse.quote(json.dumps(result.verify.model_dump(), ensure_ascii=False)),
         "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(download_name)}",
     }
     return FileResponse(str(pdf_path), media_type="application/pdf", headers=headers)
+
+
+@router.post("/resumes/{resume_id}/export/png")
+def export_resume_png(
+    resume_id: str,
+    template_id: str | None = Query(default=None),
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
+    dpi: int = Query(default=220, ge=120, le=300),
+    stitched: bool = Query(default=True),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """导出高清简历图片（PNG；多页支持竖向拼接单图或打包 ZIP），支持脱敏。"""
+    row = db.get(ResumeVersion, resume_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="简历版本不存在")
+    doc, style, photo_path, name_suffix = _prepare_doc_for_export(
+        db,
+        row,
+        template_id=template_id,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
+    )
+    photo_uri = file_to_data_uri(photo_path) if photo_path else None
+    html_text = render_resume_html(
+        doc,
+        style,
+        title=f"{row.title}{name_suffix}",
+        editable=False,
+        highlight_unconfirmed=False,
+        photo_data_uri=photo_uri,
+        asset_resolver=_make_asset_resolver(db),
+    )
+
+    export_id = f"{row.id}_{uuid.uuid4().hex[:8]}"
+    tmp_pdf = config.exports_dir / f"{export_id}.pdf"
+    out_png = config.exports_dir / f"{export_id}.png"
+    try:
+        export_html_to_pdf(html_text, tmp_pdf, expected_pages=row.target_pages)
+        artifact_path, media_type = pdf_to_highres_png(
+            tmp_pdf,
+            out_png,
+            dpi=dpi,
+            stitched=stitched,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"导出 PNG 失败: {exc}") from exc
+    finally:
+        tmp_pdf.unlink(missing_ok=True)
+
+    ext = "zip" if media_type == "application/zip" else "png"
+    disp_name = _safe_filename(f"{row.title}{name_suffix}", ext)
+    return FileResponse(
+        str(artifact_path),
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(disp_name)}"},
+    )
+
+
+@router.post("/resumes/{resume_id}/export/docx")
+def export_resume_docx(
+    resume_id: str,
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """导出原生可编辑 A4 Word 文档（.docx），支持脱敏。"""
+    row = db.get(ResumeVersion, resume_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="简历版本不存在")
+    doc, _style, photo_path, name_suffix = _prepare_doc_for_export(
+        db,
+        row,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
+    )
+    out_docx = config.exports_dir / f"{row.id}_{uuid.uuid4().hex[:8]}.docx"
+    try:
+        export_resume_to_docx(
+            doc,
+            out_docx,
+            privacy_mask=False,  # 已在 _prepare_doc_for_export 脱敏
+            mask_identity=False,
+            photo_path=photo_path,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"导出 Word 失败: {exc}") from exc
+
+    disp_name = _safe_filename(f"{row.title}{name_suffix}", "docx")
+    return FileResponse(
+        str(out_docx),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(disp_name)}"},
+    )
+
+
+@router.post("/resumes/{resume_id}/export/markdown")
+def export_resume_markdown_endpoint(
+    resume_id: str,
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> Response:
+    """导出标准便携 Markdown（.md），支持脱敏。"""
+    row = db.get(ResumeVersion, resume_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="简历版本不存在")
+    doc, _style, _photo_path, name_suffix = _prepare_doc_for_export(
+        db,
+        row,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
+    )
+    md_text = export_resume_to_markdown(doc)
+    disp_name = _safe_filename(f"{row.title}{name_suffix}", "md")
+    return Response(
+        content=md_text,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(disp_name)}"},
+    )
 
 
 @router.get("/exports/{file_name}")
@@ -209,27 +369,32 @@ def download_export_file(
 def export_editable_html(
     resume_id: str,
     template_id: str | None = Query(default=None),
+    privacy_mask: bool = Query(default=False),
+    mask_identity: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """导出零外部依赖、支持浏览器直接编辑与 Ctrl+P 打印的单文件 HTML。"""
     row = db.get(ResumeVersion, resume_id)
     if not row:
         raise HTTPException(status_code=404, detail="简历版本不存在")
-    doc = ResumeDocument.model_validate(row.document_json)
-    style = StyleConfig.model_validate(row.style_config_json)
-    if template_id:
-        style.template_id = template_id  # type: ignore[assignment]
-    photo_uri = _resolve_photo_data_uri(db, doc.basics.photo_asset_id)
+    doc, style, photo_path, name_suffix = _prepare_doc_for_export(
+        db,
+        row,
+        template_id=template_id,
+        privacy_mask=privacy_mask,
+        mask_identity=mask_identity,
+    )
+    photo_uri = file_to_data_uri(photo_path) if photo_path else None
     html_text = render_resume_html(
         doc,
         style,
-        title=f"{row.title}（可编辑版）",
+        title=f"{row.title}{name_suffix}（可编辑版）",
         editable=True,
         highlight_unconfirmed=True,
         photo_data_uri=photo_uri,
         asset_resolver=_make_asset_resolver(db),
     )
-    disp_name = _safe_filename(f"{row.title}-可编辑版", "html")
+    disp_name = _safe_filename(f"{row.title}{name_suffix}-可编辑版", "html")
     return HTMLResponse(
         content=html_text,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(disp_name)}"},

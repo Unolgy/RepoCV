@@ -1,18 +1,155 @@
-"""无头矢量 PDF 导出（Playwright Chromium 优先，系统 Edge/Chrome 兜底）与 PyMuPDF 自动验页。"""
+"""无头矢量 PDF 导出（常驻 Playwright Chromium 浏览器池优先，系统 Edge/Chrome 兜底）与 PyMuPDF 自动验页。"""
 
 from __future__ import annotations
 
+import atexit
 import os
 import platform
+import queue
 import shutil
 import subprocess
 import tempfile
+import threading
 import urllib.parse
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import config
 from app.schemas.template import PdfVerifyPageDetail, PdfVerifyReport
+
+
+@dataclass
+class _PdfJob:
+    html_content: str
+    out_pdf: Path
+    done: threading.Event
+    error: Exception | None = None
+
+
+class _PlaywrightBrowserPool:
+    """专有单线程常驻 Playwright Chromium 浏览器池（解决 sync_api 线程亲和性并复用冷启动进程）。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._queue: queue.Queue[_PdfJob | None] | None = None
+        self._thread: threading.Thread | None = None
+
+    def _ensure_started(self) -> queue.Queue[_PdfJob | None]:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive() and self._queue is not None:
+                return self._queue
+            q: queue.Queue[_PdfJob | None] = queue.Queue()
+            t = threading.Thread(
+                target=self._worker_loop,
+                args=(q,),
+                name="repocv-playwright-pool",
+                daemon=True,
+            )
+            self._queue = q
+            self._thread = t
+            t.start()
+            return q
+
+    def _worker_loop(self, q: queue.Queue[_PdfJob | None]) -> None:
+        from playwright.sync_api import sync_playwright
+
+        pw = None
+        browser = None
+
+        def _launch() -> object:
+            nonlocal pw, browser
+            if pw is None:
+                pw = sync_playwright().start()
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+                browser = None
+            browser = pw.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+            )
+            return browser
+
+        def _render_once(job: _PdfJob) -> None:
+            nonlocal browser
+            if browser is None or not browser.is_connected():
+                _launch()
+            assert browser is not None
+            context = browser.new_context()
+            try:
+                page = context.new_page()
+                page.set_content(job.html_content, wait_until="load")
+                page.emulate_media(media="print")
+                page.pdf(
+                    path=str(job.out_pdf),
+                    prefer_css_page_size=True,
+                    print_background=True,
+                    margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                )
+            finally:
+                context.close()
+
+        try:
+            while True:
+                job = q.get()
+                if job is None:
+                    break
+                try:
+                    try:
+                        _render_once(job)
+                    except Exception:
+                        # 断连或崩溃时自动重启浏览器并重试一次
+                        _launch()
+                        _render_once(job)
+                except Exception as exc:
+                    job.error = exc
+                finally:
+                    job.done.set()
+        finally:
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+            if pw is not None:
+                try:
+                    pw.stop()
+                except Exception:
+                    pass
+
+    def render_pdf(self, html_content: str, out_pdf: Path, timeout: float = 60.0) -> None:
+        q = self._ensure_started()
+        job = _PdfJob(html_content=html_content, out_pdf=out_pdf, done=threading.Event())
+        q.put(job)
+        if not job.done.wait(timeout=timeout):
+            raise TimeoutError(f"Playwright 渲染 PDF 超时（>{timeout:.0f}s）")
+        if job.error is not None:
+            raise job.error
+
+    def close(self) -> None:
+        with self._lock:
+            q = self._queue
+            t = self._thread
+            self._queue = None
+            self._thread = None
+        if q is not None:
+            q.put(None)
+        if t is not None and t.is_alive():
+            t.join(timeout=5.0)
+
+
+_BROWSER_POOL = _PlaywrightBrowserPool()
+
+
+def close_browser_pool() -> None:
+    """优雅关闭常驻 Playwright Chromium 浏览器池。"""
+    _BROWSER_POOL.close()
+
+
+atexit.register(close_browser_pool)
 
 
 def _is_wsl() -> bool:
@@ -68,27 +205,9 @@ def _find_headless_browser() -> tuple[str, bool]:
 
 
 def _export_via_playwright(html_content: str, out_pdf: Path) -> str:
-    """使用 Playwright Chromium 无头打印纯矢量 A4 PDF（必须在同步线程中调用）。"""
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
-        )
-        try:
-            page = browser.new_page()
-            page.set_content(html_content, wait_until="load")
-            page.emulate_media(media="print")
-            page.pdf(
-                path=str(out_pdf),
-                prefer_css_page_size=True,
-                print_background=True,
-                margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
-            )
-        finally:
-            browser.close()
-    return "playwright-chromium"
+    """使用常驻 Playwright Chromium 浏览器池打印纯矢量 A4 PDF。"""
+    _BROWSER_POOL.render_pdf(html_content, out_pdf)
+    return "playwright-chromium-pooled"
 
 
 def _export_via_system_browser(html_content: str, out_pdf: Path) -> str:

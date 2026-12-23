@@ -222,12 +222,70 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // 导出矢量 PDF（返回验页报告）与可编辑 HTML
-  exportPdfReport: (resumeId: string, allowUnconfirmed = false) =>
-    requestJson<PdfExportResponse>(
-      `/api/v1/resumes/${resumeId}/export/pdf-report?allow_unconfirmed=${allowUnconfirmed}`,
+  // 导出矢量 PDF（返回验页报告）、高清 PNG、原生 Word、Markdown 与可编辑 HTML
+  exportPdfReport: (
+    resumeId: string,
+    allowUnconfirmed = false,
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean }
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set("allow_unconfirmed", String(allowUnconfirmed));
+    if (opts?.privacyMask) qs.set("privacy_mask", "true");
+    if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    return requestJson<PdfExportResponse>(
+      `/api/v1/resumes/${resumeId}/export/pdf-report?${qs.toString()}`,
       { method: "POST" }
-    ),
+    );
+  },
+  exportPng: async (
+    resumeId: string,
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean; stitched?: boolean; dpi?: number }
+  ): Promise<{ blob: Blob; ext: "png" | "zip" }> => {
+    const qs = new URLSearchParams();
+    if (opts?.privacyMask) qs.set("privacy_mask", "true");
+    if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    if (opts?.stitched === false) qs.set("stitched", "false");
+    if (opts?.dpi) qs.set("dpi", String(opts.dpi));
+    const res = await fetch(`/api/v1/resumes/${resumeId}/export/png?${qs.toString()}`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `导出 PNG 失败 (${res.status})`);
+    }
+    const contentType = res.headers.get("content-type") || "";
+    const ext = contentType.includes("zip") ? "zip" : "png";
+    return { blob: await res.blob(), ext };
+  },
+  exportDocx: async (
+    resumeId: string,
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean }
+  ): Promise<Blob> => {
+    const qs = new URLSearchParams();
+    if (opts?.privacyMask) qs.set("privacy_mask", "true");
+    if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    const res = await fetch(`/api/v1/resumes/${resumeId}/export/docx?${qs.toString()}`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `导出 Word 失败 (${res.status})`);
+    }
+    return await res.blob();
+  },
+  exportMarkdown: async (
+    resumeId: string,
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean }
+  ): Promise<string> => {
+    const qs = new URLSearchParams();
+    if (opts?.privacyMask) qs.set("privacy_mask", "true");
+    if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    const res = await fetch(`/api/v1/resumes/${resumeId}/export/markdown?${qs.toString()}`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `导出 Markdown 失败 (${res.status})`);
+    }
+    return await res.text();
+  },
   recognizeTemplateStyle: async (file: File): Promise<TemplateRecognizeResponse> => {
     const form = new FormData();
     form.append("file", file);
@@ -247,8 +305,15 @@ export const api = {
     }
     return (await res.json()) as TemplateRecognizeResponse;
   },
-  exportEditableHtml: async (resumeId: string): Promise<string> => {
-    const res = await fetch(`/api/v1/resumes/${resumeId}/export/editable-html`, {
+  exportEditableHtml: async (
+    resumeId: string,
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean }
+  ): Promise<string> => {
+    const qs = new URLSearchParams();
+    if (opts?.privacyMask) qs.set("privacy_mask", "true");
+    if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    const res = await fetch(`/api/v1/resumes/${resumeId}/export/editable-html${suffix}`, {
       method: "POST",
     });
     if (!res.ok) {
