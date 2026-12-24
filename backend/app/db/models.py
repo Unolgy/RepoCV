@@ -281,3 +281,170 @@ class AiResultCache(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+
+class JobPreference(Base):
+    """Boss 求职自动化策略、硬约束与限频配置（单用户单例 id='default'）。"""
+
+    __tablename__ = "job_preferences"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    automation_level: Mapped[str] = mapped_column(String(16), default="L2")
+    auto_greet_min_score: Mapped[int] = mapped_column(Integer, default=75)
+    yellow_auto_send_sec: Mapped[int] = mapped_column(Integer, default=0)
+    target_roles_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    target_cities_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    salary_min_k: Mapped[int] = mapped_column(Integer, default=0)
+    exclude_keywords_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    exclude_companies_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    min_hr_active_days: Mapped[int] = mapped_column(Integer, default=14)
+    availability_text: Mapped[str] = mapped_column(String(160), default="")
+    salary_expectation_text: Mapped[str] = mapped_column(String(120), default="")
+    daily_greet_limit: Mapped[int] = mapped_column(Integer, default=35)
+    hourly_greet_limit: Mapped[int] = mapped_column(Integer, default=10)
+    active_hours_start: Mapped[int] = mapped_column(Integer, default=9)
+    active_hours_end: Mapped[int] = mapped_column(Integer, default=21)
+    default_resume_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("resume_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    boss_attachment_map_json: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class ProjectPitchCard(Base):
+    """基于 Git 真源码与已核验事实库预生成的项目讲解话术卡。"""
+
+    __tablename__ = "project_pitch_cards"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_name: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    repo_full_name: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(120), default="")
+    tech_keywords_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    metrics_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    pitch_15s: Mapped[str] = mapped_column(Text, default="")
+    pitch_60s: Mapped[str] = mapped_column(Text, default="")
+    deep_dive: Mapped[str] = mapped_column(Text, default="")
+    honest_boundary: Mapped[str] = mapped_column(Text, default="")
+    source_fact_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    verified_by_user: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class DiscoveredJob(Base):
+    """Boss 跨端去重岗位池（PC 网页扩展 / 安卓 App 共享去重与匹配分）。"""
+
+    __tablename__ = "discovered_jobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(24), default="boss", index=True)
+    source_channel: Mapped[str] = mapped_column(String(24), default="web")
+    external_job_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    dedup_key: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
+    company: Mapped[str] = mapped_column(String(160), default="")
+    company_intro: Mapped[str] = mapped_column(Text, default="")
+    title: Mapped[str] = mapped_column(String(160), default="")
+    city: Mapped[str] = mapped_column(String(80), default="")
+    salary_raw: Mapped[str] = mapped_column(String(80), default="")
+    salary_min_k: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    salary_max_k: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hr_name: Mapped[str] = mapped_column(String(80), default="")
+    hr_title: Mapped[str] = mapped_column(String(120), default="")
+    hr_active_text: Mapped[str] = mapped_column(String(80), default="")
+    job_url: Mapped[str] = mapped_column(String(500), default="")
+    jd_text: Mapped[str] = mapped_column(Text, default="")
+    filter_status: Mapped[str] = mapped_column(String(24), default="passed", index=True)
+    filter_reason: Mapped[str] = mapped_column(String(200), default="")
+    tier: Mapped[str] = mapped_column(String(8), default="B", index=True)
+    match_score: Mapped[int] = mapped_column(Integer, default=0)
+    recommended_resume_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    recommended_resume_title: Mapped[str] = mapped_column(String(160), default="")
+    match_summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    opener_draft: Mapped[str] = mapped_column(Text, default="")
+    application_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("job_applications.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class OutreachLog(Base):
+    """打招呼、自动回复与风控暂停的频控审计日志。"""
+
+    __tablename__ = "outreach_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(24), default="boss", index=True)
+    source_channel: Mapped[str] = mapped_column(String(24), default="web")
+    discovered_job_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("discovered_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    action_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    resume_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    message_preview: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class HrConversation(Base):
+    """Boss HR 对话有限状态机（角色识别、风险路由与约面信息提取）。"""
+
+    __tablename__ = "hr_conversations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(24), default="boss", index=True)
+    source_channel: Mapped[str] = mapped_column(String(24), default="web")
+    external_chat_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    discovered_job_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("discovered_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    company: Mapped[str] = mapped_column(String(160), default="")
+    company_intro: Mapped[str] = mapped_column(Text, default="")
+    job_title: Mapped[str] = mapped_column(String(160), default="")
+    jd_text: Mapped[str] = mapped_column(Text, default="")
+    hr_name: Mapped[str] = mapped_column(String(80), default="")
+    hr_title: Mapped[str] = mapped_column(String(120), default="")
+    hr_persona: Mapped[str] = mapped_column(String(24), default="hr")
+    state: Mapped[str] = mapped_column(String(32), default="greeted", index=True)
+    risk_level: Mapped[str] = mapped_column(String(16), default="green", index=True)
+    risk_reason: Mapped[str] = mapped_column(String(240), default="")
+    paused_for_human: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    resume_id_sent: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    extracted_interview_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    unread_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+    messages: Mapped[list[HrMessage]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan"
+    )
+
+
+class HrMessage(Base):
+    """HR 对话消息流水（含 AI 草稿、来源引用与发送状态）。"""
+
+    __tablename__ = "hr_messages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("hr_conversations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    sender: Mapped[str] = mapped_column(String(16), default="hr")
+    content: Mapped[str] = mapped_column(Text, default="")
+    intent: Mapped[str] = mapped_column(String(48), default="")
+    risk_level: Mapped[str] = mapped_column(String(16), default="green")
+    cited_sources_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    delivery_status: Mapped[str] = mapped_column(String(24), default="received")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    conversation: Mapped[HrConversation] = relationship(back_populates="messages")

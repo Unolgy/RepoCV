@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RepoCV Boss 求职助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="header">
+      <div class="brand">
+        <span class="logo">RC</span>
+        <div>
+          <div class="title">RepoCV Boss 助手</div>
+          <div class="sub" id="conn-text">检测连接中...</div>
+        </div>
+      </div>
+      <span class="pill" id="conn-badge">离线</span>
+    </div>
+
+    <div class="stats" id="stats-box">
+      <div><strong id="today-stat">-/-</strong><span>今日打招呼</span></div>
+      <div><strong id="hour-stat">-/-</strong><span>本小时</span></div>
+      <div><strong id="paused-stat">-</strong><span>待你处理</span></div>
+    </div>
+
+    <div class="toggles">
+      <label class="toggle">
+        <span>启用 Boss 页面助手</span>
+        <input type="checkbox" id="chk-enabled" />
+      </label>
+      <label class="toggle">
+        <span>达标岗位自动打招呼</span>
+        <input type="checkbox" id="chk-auto-greet" />
+      </label>
+      <label class="toggle">
+        <span>L3 自动回复常规未读消息</span>
+        <input type="checkbox" id="chk-auto-chat" />
+      </label>
+    </div>
+
+    <div class="actions">
+      <button class="btn pri" id="open-boss">打开 Boss 直聘</button>
+      <button class="btn" id="open-console">打开 RepoCV</button>
+    </div>
+
+    <details class="settings">
+      <summary>连接与配对设置</summary>
+      <div class="form">
+        <label>后端地址
+          <input type="text" id="inp-url" placeholder="http://127.0.0.1:8765" />
+        </label>
+        <label>配对 Token（也可在工作台一键配对）
+          <input type="text" id="inp-token" placeholder="rcv_..." />
+        </label>
+        <button class="btn pri" id="btn-save">测试并保存</button>
+        <div class="hint" id="save-hint"></div>
+      </div>
+    </details>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

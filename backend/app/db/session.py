@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import config
@@ -40,12 +40,32 @@ engine = build_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 
+def _ensure_sqlite_columns(eng: Engine) -> None:
+    """幂等补齐已有 SQLite 库新增的文本列，避免老库启动报错。"""
+    migrations: dict[str, tuple[str, ...]] = {
+        "discovered_jobs": ("company_intro",),
+        "hr_conversations": ("company_intro", "jd_text"),
+    }
+    with eng.begin() as conn:
+        for table, cols in migrations.items():
+            existing = {
+                row[1]
+                for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            }
+            for col in cols:
+                if col not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''"))
+
+
 def init_db(target_engine: Engine | None = None) -> None:
-    """创建全部核心数据表（幂等）。"""
+    """创建全部核心数据表（幂等）并补齐增量列。"""
     # 延迟导入确保模型元数据注册到 Base.metadata
     from app.db import models  # noqa: F401
 
-    Base.metadata.create_all(bind=target_engine or engine)
+    eng = target_engine or engine
+    Base.metadata.create_all(bind=eng)
+    if eng.dialect.name == "sqlite":
+        _ensure_sqlite_columns(eng)
 
 
 def get_db() -> Generator[Session, None, None]:

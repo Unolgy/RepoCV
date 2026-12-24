@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "RepoCV Boss 求职助手",
+  "version": "0.2.0",
+  "description": "连接本地 RepoCV 工作台，在 Boss 直聘网页版实现智能筛岗打分、自动巡航打招呼与分级 HR 对话协同。",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["storage", "notifications", "alarms"],
+  "host_permissions": [
+    "https://www.zhipin.com/*",
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "RepoCV Boss 求职助手",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.zhipin.com/*"],
+      "js": ["content/boss.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://127.0.0.1:5173/*",
+        "http://localhost:5173/*",
+        "http://127.0.0.1:8765/*",
+        "http://localhost:8765/*"
+      ],
+      "js": ["content/workbench-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

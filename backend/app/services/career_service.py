@@ -416,13 +416,13 @@ def generate_hr_opener(
     opener_text = ""
     llm = LlmClient(db)
     if llm.is_text_configured():
-        tone = "大厂工程深度、克制务实" if req.company_style == "bigtech" else "中小厂结果导向、上手快、能扛事"
+        tone = "大厂工程同学口吻，克制直接、少客套" if req.company_style == "bigtech" else "实在接地气，上手快、能直接聊活儿"
         ch = "Boss 直聘首条消息" if req.channel == "boss" else "微信破冰消息"
         parsed = llm.chat_json(
-            f"你是资深求职顾问，写一条接地气、真诚克制的{ch}，风格：{tone}。"
-            "严格要求：字数控制在 90-150 字之间，禁止“赋能/闭环/护栏/抓手”等套话，禁止编造数字。"
-            '输出 JSON：{"opener_text":"...","self_intro_backup":"..."}。',
-            f"姓名：{doc.basics.name}\n状态：{status}\n岗位：{role}\n最强真实成果：{achievement}\n匹配技术栈：{kw_hint}",
+            f"你是求职者本人在用手机发{ch}，风格：{tone}。"
+            "要求：写1到2句顺口真人话，控制在65-120字；中文和英文、数字之间绝不要加空格；不要主动堆砌算法词或背诵评测指标；严禁使用Markdown、直角引号、破折号以及贵司/毛遂自荐/赋能/闭环/护栏/抓手等套话；禁止编造数字。"
+            '输出JSON：{"opener_text":"...","self_intro_backup":"..."}。',
+            f"姓名：{doc.basics.name}\n状态：{status}\n岗位：{role}\n参考技术方向：{kw_hint}",
             temperature=0.4,
         )
         if parsed and isinstance(parsed.get("opener_text"), str):
@@ -436,28 +436,31 @@ def generate_hr_opener(
     if not opener_text:
         if req.company_style == "bigtech":
             opener_text = (
-                f"您好，我对贵司{role}岗位很感兴趣。我叫{doc.basics.name}（{status}），"
-                f"技术栈贴合{kw_hint}。过往实战中{achievement.rstrip('。')}。"
-                f"方便发一份 PDF 简历给您看看是否匹配当前 HC 吗？感谢！"
+                f"你好，看到你们在招{role}，我是{doc.basics.name}，{status}，"
+                f"平时主要做{kw_hint}相关的开发，也完整做过从搭建到上线的项目。"
+                f"方便的话我发份简历给你看看合适不？"
             )
         else:
             opener_text = (
-                f"哈喽，看到贵司在招{role}，来毛遂自荐一下。我是{doc.basics.name}（{status}），"
-                f"平时主力做{kw_hint}，能独立从需求拆解做到上线排障。之前{achievement.rstrip('。')}。"
-                f"附件方便直接发您，合适的话随时约个时间聊两句～"
+                f"你好呀，看到你们在招{role}，我是{doc.basics.name}，{status}，"
+                f"平时写{kw_hint}比较多，能自己从需求做到上线排障。"
+                f"合适的话我发你简历，觉得对口随时约个时间聊两句。"
             )
 
+    from app.services.pilot_service import strip_markdown_for_boss
+
     opener_text, _ = sanitize_resume_bullet(opener_text)
+    opener_text = strip_markdown_for_boss(opener_text)
     if len(opener_text) > 165:
-        opener_text = opener_text[:158].rstrip("，、；") + "。期待沟通！"
+        opener_text = opener_text[:158].rstrip("，、；") + "。方便随时联系。"
 
     if not backup:
         backup = (
-            f"面试官您好，我是{doc.basics.name}，{status}，主要关注{role}方向。"
-            f"平时重点围绕{kw_hint}做工程实践，代表成果是：{achievement.rstrip('。')}。"
-            f"希望能有机会参与贵司业务并持续打磨工程能力。"
+            f"你好，我是{doc.basics.name}，{status}，主要看{role}这边。"
+            f"平时用得比较多的是{kw_hint}，有机会的话想多了解下团队现在的业务方向。"
         )
     backup, _ = sanitize_resume_bullet(backup)
+    backup = strip_markdown_for_boss(backup)
 
     art = CareerArtifact(
         id=f"art_hr_{uuid.uuid4().hex[:10]}",

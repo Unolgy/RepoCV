@@ -32,6 +32,7 @@ import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { VersionDiffModal } from "./VersionDiffModal";
 import { ResumeImportModal } from "./ResumeImportModal";
 import { MyResumesModal } from "./MyResumesModal";
+import { JobPilotModal } from "../career/JobPilotModal";
 
 const ModalShell: React.FC<{
   title: string;
@@ -1061,5 +1062,6 @@ export const WorkbenchModals: React.FC = () => {
   if (activeModal === "version_diff") return <VersionDiffModal onClose={close} />;
   if (activeModal === "resume_import") return <ResumeImportModal onClose={close} />;
   if (activeModal === "my_resumes") return <MyResumesModal onClose={close} />;
+  if (activeModal === "job_pilot") return <JobPilotModal onClose={close} />;
   return null;
 };

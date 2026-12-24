@@ -45,7 +45,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
   const [openerRes, setOpenerRes] = useState<HrOpenerResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // 面试防坑题库
+  // 面试追问题库
   const [interviewRes, setInterviewRes] = useState<InterviewPrepResponse | null>(null);
   const [openQKey, setOpenQKey] = useState<string>("");
 
@@ -486,7 +486,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
             </div>
           )}
 
-          {/* 标签 3：面试深挖防坑题库 */}
+          {/* 标签 3：面试深挖题库 */}
           {tab === "interview" && (
             <div className="space-y-4">
               <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">

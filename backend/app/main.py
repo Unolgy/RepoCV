@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import applications, career, copilot, facts, folder_ingest, git_ingest, resumes, settings, templates
+from app.api import applications, career, copilot, facts, folder_ingest, git_ingest, pilot, resumes, settings, templates
 from app.config import config
 from app.db.seed import seed_if_empty
 from app.db.session import SessionLocal, init_db
@@ -42,6 +42,7 @@ def create_app() -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.allowed_origins),
+        allow_origin_regex=r"^chrome-extension://[a-z]{32}$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     application.include_router(career.router)
     application.include_router(applications.router)
     application.include_router(copilot.router)
+    application.include_router(pilot.router)
 
     @application.get("/api/v1/health", tags=["system"])
     def health_check() -> dict[str, str]:

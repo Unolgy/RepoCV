@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  Bot,
   BriefcaseBusiness,
   CheckCircle2,
   ChevronDown,
@@ -424,6 +425,18 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenExportModal }) => {
           </button>
           {careerMenuOpen && (
             <div className="absolute right-0 top-10 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+              <button
+                type="button"
+                data-testid="menu-job-pilot"
+                onClick={() => {
+                  setCareerMenuOpen(false);
+                  setActiveModal("job_pilot");
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#0f6eb4] hover:bg-sky-50"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                Boss 自动求职控制台
+              </button>
               <button
                 type="button"
                 data-testid="menu-career-toolbox"
