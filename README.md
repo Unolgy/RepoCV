@@ -32,9 +32,11 @@ RepoCV/
 ├── backend/              # FastAPI + SQLAlchemy 2.0 (SQLite WAL) + Playwright Pool + FastMCP
 │   └── app/mcp_server/   # repocv-mcp 服务端（6 Tools + 3 Resources）
 ├── frontend/             # React 19 + TypeScript (Strict) + Vite + Tailwind + Zustand + dnd-kit
-├── scripts/              # 一键启动脚本
+├── extension/            # Chrome MV3 扩展（Boss 直聘岗位筛选、纯 AI 话术与 HR 回复助手）
+├── scripts/              # 一键启动脚本（自动探测可用 Python 环境）
+├── .github/workflows/    # CI 工作流（backend / frontend / extension）
 ├── Dockerfile            # 多阶段单进程生产镜像（前端构建 + Python + Chromium + CJK 字体）
-├── docker-compose.yml    # 一键容器化部署配置
+├── docker-compose.yml    # 一键容器化部署配置（默认仅绑定 127.0.0.1）
 └── data/                 # 本地 SQLite 数据库、裁剪证件照与导出文件（默认忽略）
 ```
 
@@ -43,6 +45,8 @@ RepoCV/
 > 第一次使用 Markdown 写简历？可先查看 [Markdown 简历写作快速入门](docs/markdown-resume-guide.md)，或在工作台顶栏「导入 → MD 写作教程」一键复制/下载标准 `.md` 模板。
 
 ### 方式一：本地开发模式
+
+脚本按 `REPOCV_PYTHON` → 仓库 `.venv` → `backend/.venv` → 已知 Conda 环境 → 系统 `python3/python` 顺序自动探测，并校验后端依赖：
 
 ```powershell
 # Windows (PowerShell)
@@ -74,7 +78,32 @@ cd ../backend && uvicorn app.main:app --host 127.0.0.1 --port 8765
 docker compose up -d --build
 ```
 
-启动后访问 `http://127.0.0.1:8765`，数据库与附件持久化挂载在 `./data` 目录。
+启动后访问 `http://127.0.0.1:8765`，数据库与附件持久化挂载在 `./data` 目录。默认仅绑定 `127.0.0.1:8765`；如需局域网/反代访问或限制本地目录直扫范围，可配置以下环境变量：
+
+- `REPOCV_ACCESS_TOKEN`：可选。设置后，`/api/v1/*`（健康检查与扩展配对接口 `/api/v1/pilot/*` 除外）需携带 `Authorization: Bearer <token>` 或 `X-RepoCV-Access-Token` 请求头。
+- `REPOCV_ALLOWED_SCAN_ROOTS`：可选。以逗号或分号分隔的允许直扫目录白名单，未匹配路径会返回 HTTP `403`。
+
+## 数据备份、诊断与重置
+
+在工作台「设置 → 数据管理与系统诊断」中提供：
+
+- 查看 SQLite 主库与 WAL 文件大小、简历/事实条数、访问令牌状态及最近一次模型调用错误详情；
+- 一键导出全库备份压缩包（含 `repocv.db` 与 `vault_files/`，自动排除 `.secret_key` 与临时导出目录）；
+- 二次确认清空演示数据并初始化一份空白主简历（保留当前模型与服务配置）。
+
+## Boss 自动求职 Chrome 扩展（MV3）
+
+1. 构建扩展：
+
+   ```bash
+   cd extension && npm ci && npm run build
+   ```
+
+2. 打开 Chrome 访问 `chrome://extensions`，开启右上角「开发者模式」，点击「加载已解压的扩展程序」，选择 `RepoCV/extension/dist`。
+3. 回到 RepoCV 工作台，打开「求职工具 → Boss 自动求职控制台 → 求职设置」，点击「一键配对 Chrome 扩展」即可完成本地后端地址、工作台地址与配对凭证的自动同步。
+4. 在 Boss 直聘页面打开右侧浮层，支持一键检查当前页面关键 DOM 选择器健康状态、筛选岗位打分、跨页预填纯 AI 开场白与 HR 回复建议。
+
+> 所有开场白、项目讲解话术与 HR 回复均由已配置的文本大模型实时读取个人简历与证据生成；扩展默认不绕过平台安全校验，遇到验证码或登录态失效会自动停机提示。
 
 ## 接入 `repocv-mcp`（FastMCP）
 

@@ -22,7 +22,8 @@ window.addEventListener("message", async (event: MessageEvent) => {
     try {
       const resp = (await chrome.runtime.sendMessage({
         type: "PAIR_EXTENSION",
-        backendUrl: msg.backendUrl || "http://127.0.0.1:8765",
+        backendUrl: msg.backendUrl || window.location.origin,
+        workbenchUrl: window.location.origin,
         pilotToken: msg.token,
       })) as { ok?: boolean; error?: string };
 

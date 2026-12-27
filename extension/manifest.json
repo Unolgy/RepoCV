@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RepoCV Boss 求职助手",
   "version": "0.2.0",
-  "description": "连接本地 RepoCV 工作台，在 Boss 直聘网页版实现智能筛岗打分、自动巡航打招呼与分级 HR 对话协同。",
+  "description": "连接本地 RepoCV 工作台，在 Boss 直聘网页版实现智能筛岗打分、自动打招呼与分级 HR 对话协同。",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",

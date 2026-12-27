@@ -3,7 +3,7 @@ import type { ExtensionConfig } from "./storage";
 export type ExtMessage =
   | { type: "GET_CONFIG" }
   | { type: "SET_CONFIG"; patch: Partial<ExtensionConfig> }
-  | { type: "PAIR_EXTENSION"; backendUrl: string; pilotToken: string }
+  | { type: "PAIR_EXTENSION"; backendUrl: string; workbenchUrl?: string; pilotToken: string }
   | {
       type: "API_REQUEST";
       method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

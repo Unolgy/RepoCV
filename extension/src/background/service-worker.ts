@@ -95,6 +95,7 @@ chrome.runtime.onMessage.addListener((message: ExtMessage, _sender, sendResponse
         }
         const saved = await saveConfig({
           backendUrl: message.backendUrl,
+          workbenchUrl: message.workbenchUrl || message.backendUrl,
           pilotToken: message.pilotToken,
           enabled: true,
         });

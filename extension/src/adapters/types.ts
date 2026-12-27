@@ -23,6 +23,13 @@ export interface UnreadChatItem {
   label: string;
 }
 
+export interface SelectorCheckItem {
+  key: string;
+  label: string;
+  matchedCount: number;
+  ok: boolean;
+}
+
 export interface PlatformAdapter {
   readonly platform: string;
   detectPageMode(url: string): PageMode;
@@ -34,4 +41,5 @@ export interface PlatformAdapter {
   fillChatInput(doc: Document, text: string): boolean;
   clickSendButton(doc: Document): boolean;
   clickStartChatButton(doc: Document): boolean;
+  runSelectorSelfCheck(doc: Document, url: string): { pageMode: PageMode; items: SelectorCheckItem[] };
 }

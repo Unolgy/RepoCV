@@ -9,6 +9,9 @@ from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import config
+from app.logging_config import get_logger
+
+logger = get_logger("db.session")
 
 
 class Base(DeclarativeBase):
@@ -41,12 +44,15 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 
 def _ensure_sqlite_columns(eng: Engine) -> None:
-    """幂等补齐已有 SQLite 库新增的文本列，避免老库启动报错。"""
+    """幂等补齐已有 SQLite 库新增的文本列并记录 schema_meta 版本号。"""
     migrations: dict[str, tuple[str, ...]] = {
         "discovered_jobs": ("company_intro",),
         "hr_conversations": ("company_intro", "jd_text"),
     }
     with eng.begin() as conn:
+        conn.execute(
+            text("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        )
         for table, cols in migrations.items():
             existing = {
                 row[1]
@@ -55,6 +61,24 @@ def _ensure_sqlite_columns(eng: Engine) -> None:
             for col in cols:
                 if col not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''"))
+        conn.execute(
+            text(
+                "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '2') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+        )
+
+
+def checkpoint_db(target_engine: Engine | None = None) -> None:
+    """执行 SQLite WAL checkpoint(TRUNCATE)，确保主库文件包含全部最新提交。"""
+    eng = target_engine or engine
+    if eng.dialect.name != "sqlite":
+        return
+    try:
+        with eng.connect() as conn:
+            conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE);"))
+    except Exception as exc:
+        logger.warning("SQLite WAL checkpoint 跳过或失败：%s", exc)
 
 
 def init_db(target_engine: Engine | None = None) -> None:

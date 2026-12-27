@@ -651,9 +651,22 @@ export const useResumeStore = create<ResumeState>((set, get) => {
           saveStatus: "saved",
           saveError: "",
         });
+        try {
+          window.localStorage.removeItem(`repocv_unsaved_draft_${activeVersion.id}`);
+        } catch {
+          // ignore
+        }
         // 静默同步个人资料库中的基础信息
         void useVaultStore.getState().loadVault().catch(() => {});
       } catch (err) {
+        try {
+          window.localStorage.setItem(
+            `repocv_unsaved_draft_${activeVersion.id}`,
+            JSON.stringify({ updatedAt: Date.now(), document })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
         set({
           saveStatus: "error",
           saveError: err instanceof Error ? err.message : "自动保存失败",

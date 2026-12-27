@@ -7,7 +7,13 @@ import type {
   OpenerPayload,
   PilotStatusPayload,
 } from "../shared/messages";
-import type { ExtensionConfig } from "../shared/storage";
+import {
+  CONFIG_STORAGE_KEY,
+  clearPendingOpener,
+  consumePendingOpener,
+  type ExtensionConfig,
+  savePendingOpener,
+} from "../shared/storage";
 import { BossOverlay, renderCardBadge } from "./overlay";
 
 function sleep(ms: number): Promise<void> {
@@ -47,12 +53,25 @@ async function notify(title: string, message: string, priority: "normal" | "high
   };
   let config: ExtensionConfig = cfgResp?.config || {
     backendUrl: "http://127.0.0.1:8765",
+    workbenchUrl: "",
     pilotToken: "",
     enabled: true,
     autoGreetEnabled: false,
     autoChatEnabled: false,
   };
   if (!config.enabled) return;
+
+  // 实时监听弹窗修改开关，避免必须手动刷新 Boss 标签页
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes[CONFIG_STORAGE_KEY]) return;
+    const next = changes[CONFIG_STORAGE_KEY].newValue as Partial<ExtensionConfig> | undefined;
+    if (next && typeof next === "object") {
+      config = { ...config, ...next };
+      overlay.addLog(
+        `配置已实时更新：自动打招呼=${config.autoGreetEnabled ? "开" : "关"}，自动回复=${config.autoChatEnabled ? "开" : "关"}`
+      );
+    }
+  });
 
   let patrolling = false;
   let autoChatRunning = false;
@@ -202,11 +221,24 @@ async function notify(title: string, message: string, priority: "normal" | "high
       const opener = await generateOpenerForCurrent();
 
       if (config.autoGreetEnabled && opener && opener.should_auto_greet) {
+        await savePendingOpener({
+          jobId: job.id,
+          company: job.company,
+          title: job.title,
+          openerText: opener.opener_text,
+        });
         const clicked = bossAdapter.clickStartChatButton(document);
         if (clicked) {
-          await sleep(randRange(1500, 2600));
-          const filled = bossAdapter.fillChatInput(document, opener.opener_text);
+          let filled = false;
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            await sleep(500);
+            if (bossAdapter.fillChatInput(document, opener.opener_text)) {
+              filled = true;
+              break;
+            }
+          }
           if (filled) {
+            await clearPendingOpener();
             await sleep(randRange(800, 1500));
             bossAdapter.clickSendButton(document);
             await bgApi("POST", `/api/v1/pilot/jobs/${job.id}/sync-application`, {
@@ -215,6 +247,8 @@ async function notify(title: string, message: string, priority: "normal" | "high
             });
             overlay.addLog(`已自动打招呼：${job.company}`);
             await refreshStatus();
+          } else {
+            overlay.addLog(`已缓存开场白，跳转聊天页后将自动填入：${job.company}`);
           }
         }
       }
@@ -317,10 +351,29 @@ async function notify(title: string, message: string, priority: "normal" | "high
       void (async () => {
         const op = currentOpener || (await generateOpenerForCurrent());
         if (!op) return;
+        if (currentJob) {
+          await savePendingOpener({
+            jobId: currentJob.id,
+            company: currentJob.company,
+            title: currentJob.title,
+            openerText: op.opener_text,
+          });
+        }
         bossAdapter.clickStartChatButton(document);
-        await sleep(1000);
-        const ok = bossAdapter.fillChatInput(document, op.opener_text);
-        overlay.addLog(ok ? "已填入开场白，请核对后点击发送" : "已准备好开场白，请复制到聊天框");
+        let ok = false;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          await sleep(500);
+          if (bossAdapter.fillChatInput(document, op.opener_text)) {
+            ok = true;
+            break;
+          }
+        }
+        if (ok) {
+          await clearPendingOpener();
+          overlay.addLog("已填入开场白，请核对后点击发送");
+        } else {
+          overlay.addLog("已暂存开场白，跳转到聊天页后会自动填入");
+        }
       })();
     },
     onSyncApp: () => {
@@ -369,7 +422,26 @@ async function notify(title: string, message: string, priority: "normal" | "high
         delivery_status: "manual_sent",
       }).then(() => overlay.addLog("已标记为人工已回复"));
     },
+    onSelfCheckSelectors: () => {
+      const report = bossAdapter.runSelectorSelfCheck(document, window.location.href);
+      const lines = [
+        `页面类型：${report.pageMode}`,
+        ...report.items.map((it) => `${it.ok ? "✓" : "✗"} ${it.label}：命中 ${it.matchedCount} 个`),
+      ];
+      overlay.setSelfCheckResults(lines);
+    },
   });
+
+  const tryApplyPendingOpener = async () => {
+    if (bossAdapter.detectPageMode(window.location.href) !== "chat") return;
+    const snap = bossAdapter.extractActiveChat(document);
+    const pending = await consumePendingOpener(snap?.company || undefined);
+    if (!pending) return;
+    await sleep(400);
+    if (bossAdapter.fillChatInput(document, pending.openerText)) {
+      overlay.addLog(`已自动填入跨页开场白：${pending.company}`);
+    }
+  };
 
   // 初始化与 DOM 节流监听
   const mode = bossAdapter.detectPageMode(window.location.href);
@@ -380,6 +452,7 @@ async function notify(title: string, message: string, priority: "normal" | "high
   } else if (mode === "job_detail") {
     void analyzeCurrentDetail();
   } else if (mode === "chat") {
+    void tryApplyPendingOpener();
     void inspectActiveChat(false);
   }
 

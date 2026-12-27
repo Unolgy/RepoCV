@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api/client";
+import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TopBar } from "./components/layout/TopBar";
 import { LeftSidebar } from "./components/editor/LeftSidebar";
 import { CanvasStage } from "./components/preview/CanvasStage";
@@ -16,6 +17,9 @@ import {
 
 export const App: React.FC = () => {
   const loadInitial = useResumeStore((s) => s.loadInitial);
+  const saveStatus = useResumeStore((s) => s.saveStatus);
+  const saveError = useResumeStore((s) => s.saveError);
+  const flushSave = useResumeStore((s) => s.flushSave);
   const undo = useResumeStore((s) => s.undo);
   const redo = useResumeStore((s) => s.redo);
   const loadVault = useVaultStore((s) => s.loadVault);
@@ -103,13 +107,26 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div
-      className={`flex h-screen w-screen flex-col overflow-hidden bg-[#f3f5f8] ${
-        draggingSide ? "select-none cursor-col-resize" : ""
-      }`}
-    >
-      <TopBar onOpenExportModal={() => setActiveModal("export")} />
-      <main className="flex min-h-0 flex-1 overflow-hidden">
+    <ErrorBoundary fallbackTitle="工作台渲染出现异常">
+      <div
+        className={`flex h-screen w-screen flex-col overflow-hidden bg-[#f3f5f8] ${
+          draggingSide ? "select-none cursor-col-resize" : ""
+        }`}
+      >
+        <TopBar onOpenExportModal={() => setActiveModal("export")} />
+        {saveStatus === "error" && (
+          <div className="flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-xs text-rose-800">
+            <span>自动保存失败（草稿已暂存浏览器本地）：{saveError || "请检查后端连接"}</span>
+            <button
+              type="button"
+              onClick={() => void flushSave()}
+              className="shrink-0 rounded border border-rose-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+            >
+              立即重试保存
+            </button>
+          </div>
+        )}
+        <main className="flex min-h-0 flex-1 overflow-hidden">
         {leftPanelOpen && (
           <>
             <LeftSidebar />
@@ -146,8 +163,9 @@ export const App: React.FC = () => {
           </>
         )}
       </main>
-      <WorkbenchModals />
-    </div>
+        <WorkbenchModals />
+      </div>
+    </ErrorBoundary>
   );
 };
 

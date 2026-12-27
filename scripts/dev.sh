@@ -2,13 +2,35 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PATH="$HOME/.local/node-v22/bin:$PATH"
+if [[ -d "$HOME/.local/node-v22/bin" ]]; then
+  export PATH="$HOME/.local/node-v22/bin:$PATH"
+fi
 
-CONDA_WIN_PY="/mnt/d/anaconda/anaconda/envs/pytorch/python.exe"
-if [[ -x "$CONDA_WIN_PY" ]]; then
-  PY_BIN="$CONDA_WIN_PY"
-else
-  PY_BIN="python3"
+# 自动探测 Python：REPOCV_PYTHON -> 仓库 .venv -> backend/.venv -> 已知 Conda -> 系统 python3/python
+PY_BIN=""
+for cand in \
+  "${REPOCV_PYTHON:-}" \
+  "$ROOT_DIR/.venv/bin/python" \
+  "$ROOT_DIR/backend/.venv/bin/python" \
+  "/mnt/d/anaconda/anaconda/envs/pytorch/python.exe" \
+  "$(command -v python3 || true)" \
+  "$(command -v python || true)"; do
+  if [[ -n "$cand" && -x "$cand" ]]; then
+    PY_BIN="$cand"
+    break
+  fi
+done
+
+if [[ -z "$PY_BIN" ]]; then
+  echo "[RepoCV] 未找到可用 Python 3.11+。请设置 REPOCV_PYTHON，或在仓库根目录创建 .venv 并安装 backend 依赖。" >&2
+  exit 1
+fi
+
+echo "[RepoCV] 使用 Python: $PY_BIN"
+if ! PYTHONUTF8=1 WSLENV=PYTHONUTF8 "$PY_BIN" -c "import fastapi, uvicorn, sqlalchemy" </dev/null >/dev/null 2>&1; then
+  echo "[RepoCV] 当前 Python ($PY_BIN) 缺少后端依赖，请先执行：" >&2
+  echo "  cd backend && \"$PY_BIN\" -m pip install -e '.[dev]'" >&2
+  exit 1
 fi
 
 echo "[RepoCV] 启动后端服务 http://127.0.0.1:8765 ..."

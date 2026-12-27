@@ -2,32 +2,40 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import applications, career, copilot, facts, folder_ingest, git_ingest, pilot, resumes, settings, templates
+from app.api import applications, career, copilot, facts, folder_ingest, git_ingest, pilot, resumes, settings, system, templates
 from app.config import config
 from app.db.seed import seed_if_empty
-from app.db.session import SessionLocal, init_db
+from app.db.session import SessionLocal, checkpoint_db, init_db
+from app.logging_config import get_logger, setup_logging
 from app.services.pdf_exporter import close_browser_pool
+
+logger = get_logger("main")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """启动时自动初始化 SQLite WAL 数据库并灌入幂等演示数据；退出时回收常驻浏览器池。"""
+    setup_logging()
     config.ensure_dirs()
     init_db()
     with SessionLocal() as db:
         seed_if_empty(db)
+    logger.info("RepoCV backend started (data_dir=%s)", config.data_dir)
     try:
         yield
     finally:
         close_browser_pool()
+        checkpoint_db()
+        logger.info("RepoCV backend shutdown complete")
 
 
 def create_app() -> FastAPI:
@@ -49,10 +57,30 @@ def create_app() -> FastAPI:
         expose_headers=["X-RepoCV-Verify", "Content-Disposition"],
     )
 
+    @application.middleware("http")
+    async def optional_access_token_guard(request: Request, call_next):
+        """当环境变量 REPOCV_ACCESS_TOKEN 非空时，对非健康/非 pilot 的 /api/v1/* 启用口令校验。"""
+        expected = config.access_token
+        path = request.url.path
+        if (
+            expected
+            and request.method != "OPTIONS"
+            and path.startswith("/api/v1/")
+            and path != "/api/v1/health"
+            and not path.startswith("/api/v1/pilot/")
+        ):
+            auth_header = (request.headers.get("Authorization") or "").strip()
+            bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            provided = bearer or (request.headers.get("X-RepoCV-Access-Token") or "").strip()
+            if not provided or not secrets.compare_digest(provided, expected):
+                return JSONResponse(status_code=401, content={"detail": "缺少或无效的访问口令"})
+        return await call_next(request)
+
     application.include_router(facts.router)
     application.include_router(resumes.router)
     application.include_router(templates.router)
     application.include_router(settings.router)
+    application.include_router(system.router)
     application.include_router(git_ingest.router)
     application.include_router(folder_ingest.router)
     application.include_router(career.router)

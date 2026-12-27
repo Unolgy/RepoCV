@@ -7,17 +7,84 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from sqlalchemy.orm import Session
 
 from app.db.models import AppSetting
+from app.logging_config import get_logger, redact_secrets
 from app.schemas.ingestion import ConnectionTestResponse
 from app.schemas.settings import ModelDetectResponse
 from app.services.crypto import decrypt_json, is_masked_value
+
+logger = get_logger("llm_client")
+
+_ERR_LOCK = threading.Lock()
+_LAST_LLM_ERROR: dict[str, Any] | None = None
+
+
+def _record_llm_error(
+    *,
+    section: str,
+    model: str,
+    reason: str,
+    status_code: int | None = None,
+) -> str:
+    """记录最近一次大模型调用错误（自动脱敏），便于界面诊断与排查。"""
+    safe_reason = redact_secrets((reason or "").strip())[:280]
+    entry: dict[str, Any] = {
+        "section": section,
+        "model": model,
+        "status_code": status_code,
+        "reason": safe_reason,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    global _LAST_LLM_ERROR
+    with _ERR_LOCK:
+        _LAST_LLM_ERROR = entry
+    logger.warning(
+        "LLM 调用失败 [%s/%s] status=%s reason=%s",
+        section,
+        model or "-",
+        status_code,
+        safe_reason,
+    )
+    return f"HTTP {status_code}: {safe_reason}" if status_code else safe_reason
+
+
+def get_last_llm_error() -> dict[str, Any] | None:
+    """获取最近一次记录的大模型错误摘要（副本）。"""
+    with _ERR_LOCK:
+        return dict(_LAST_LLM_ERROR) if _LAST_LLM_ERROR else None
+
+
+def clear_last_llm_error() -> None:
+    """清除最近一次大模型错误记录。"""
+    global _LAST_LLM_ERROR
+    with _ERR_LOCK:
+        _LAST_LLM_ERROR = None
+
+
+def _extract_http_error_message(resp: httpx.Response) -> str:
+    """尝试从 OpenAI 兼容错误响应体提取可读 error.message。"""
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return str(err["message"])
+            if body.get("detail"):
+                return str(body["detail"])
+            if body.get("message"):
+                return str(body["message"])
+    except Exception:
+        pass
+    return (resp.text or "").strip()[:200] or resp.reason_phrase or "请求失败"
 
 _VISION_MODEL_HINTS = ("vl", "vision", "gpt-4o", "gemini", "claude-3", "claude-4", "qvq")
 
@@ -74,6 +141,7 @@ class LlmClient:
     def __init__(self, db: Session) -> None:
         self.text_cfg = load_setting_dict(db, "llm_text")
         self.vision_cfg = load_setting_dict(db, "llm_vision")
+        self.last_error: str = ""
 
     def is_text_configured(self) -> bool:
         base = _normalize_base_url(str(self.text_cfg.get("base_url", "")))
@@ -110,12 +178,15 @@ class LlmClient:
         messages: list[dict[str, Any]],
         *,
         temperature: float = 0.2,
+        section: str = "llm_text",
     ) -> str | None:
+        self.last_error = ""
         base = _normalize_base_url(str(cfg.get("base_url", "")))
         model = str(cfg.get("model", "")).strip()
         api_key = str(cfg.get("api_key", "")).strip() or "ollama"
         timeout = float(cfg.get("timeout_seconds", 60))
         if not base or not model:
+            self.last_error = "未配置 base_url 或 model"
             return None
 
         headers = {
@@ -137,17 +208,44 @@ class LlmClient:
                     time.sleep(0.8)
                     continue
                 if resp.status_code != 200:
+                    msg = _extract_http_error_message(resp)
+                    self.last_error = _record_llm_error(
+                        section=section,
+                        model=model,
+                        status_code=resp.status_code,
+                        reason=msg,
+                    )
                     return None
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:
+                    self.last_error = _record_llm_error(
+                        section=section,
+                        model=model,
+                        reason="模型返回空的 choices 列表",
+                    )
                     return None
-                msg = choices[0].get("message") or {}
-                return str(msg.get("content") or "").strip()
-            except Exception:
+                msg_obj = choices[0].get("message") or {}
+                return str(msg_obj.get("content") or "").strip()
+            except httpx.TimeoutException:
                 if attempt == 0:
                     time.sleep(0.6)
                     continue
+                self.last_error = _record_llm_error(
+                    section=section,
+                    model=model,
+                    reason=f"请求超时（>{int(timeout)}s）",
+                )
+                return None
+            except Exception as exc:
+                if attempt == 0:
+                    time.sleep(0.6)
+                    continue
+                self.last_error = _record_llm_error(
+                    section=section,
+                    model=model,
+                    reason=f"{type(exc).__name__}: {exc}",
+                )
                 return None
         return None
 
@@ -167,8 +265,19 @@ class LlmClient:
                 {"role": "user", "content": user_prompt},
             ],
             temperature=temperature,
+            section="llm_text",
         )
-        return _extract_json_object(raw) if raw else None
+        if not raw:
+            return None
+        parsed = _extract_json_object(raw)
+        if parsed is None:
+            model = str(self.text_cfg.get("model", "")).strip()
+            self.last_error = _record_llm_error(
+                section="llm_text",
+                model=model,
+                reason=f"模型输出不是合法 JSON：{raw[:120]}",
+            )
+        return parsed
 
     def vision_json(
         self,
@@ -198,8 +307,19 @@ class LlmClient:
                 },
             ],
             temperature=temperature,
+            section="llm_vision",
         )
-        return _extract_json_object(raw) if raw else None
+        if not raw:
+            return None
+        parsed = _extract_json_object(raw)
+        if parsed is None:
+            model = str(self.vision_cfg.get("model", "")).strip()
+            self.last_error = _record_llm_error(
+                section="llm_vision",
+                model=model,
+                reason=f"视觉模型输出不是合法 JSON：{raw[:120]}",
+            )
+        return parsed
 
     def stream_chat(
         self,
@@ -229,6 +349,13 @@ class LlmClient:
             with httpx.Client(timeout=timeout) as client:
                 with client.stream("POST", url, headers=headers, json=payload) as resp:
                     if resp.status_code != 200:
+                        body_txt = resp.read().decode("utf-8", errors="ignore")[:200]
+                        self.last_error = _record_llm_error(
+                            section="llm_text",
+                            model=model,
+                            status_code=resp.status_code,
+                            reason=body_txt or resp.reason_phrase or "流式请求失败",
+                        )
                         return
                     ctype = (resp.headers.get("content-type") or "").lower()
                     if "text/event-stream" not in ctype and "application/json" in ctype:
@@ -257,7 +384,12 @@ class LlmClient:
                         delta = (choices[0].get("delta") or {}).get("content")
                         if isinstance(delta, str) and delta:
                             yield delta
-        except Exception:
+        except Exception as exc:
+            self.last_error = _record_llm_error(
+                section="llm_text",
+                model=model,
+                reason=f"流式请求异常：{type(exc).__name__}: {exc}",
+            )
             return
 
 

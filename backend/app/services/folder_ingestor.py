@@ -662,10 +662,15 @@ def execute_folder_scan_batch(
 
 
 def collect_files_from_path(folder_path: str, *, recursive: bool = True) -> list[tuple[str, str, bytes]]:
-    """递归收集本地目录中受支持的文档与图片文件。"""
+    """递归收集本地目录中受支持的文档与图片文件（若配置白名单则强制校验根目录）。"""
     root = normalize_local_path(folder_path)
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"文件夹不存在：{root}")
+
+    if config.allowed_scan_roots:
+        resolved_root = root.resolve()
+        if not any(resolved_root.is_relative_to(allowed) for allowed in config.allowed_scan_roots):
+            raise PermissionError("该目录不在允许扫描的白名单路径内")
 
     entries: list[tuple[str, str, bytes]] = []
     if recursive:

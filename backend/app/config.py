@@ -27,6 +27,8 @@ class AppConfig:
     port: int
     allowed_origins: tuple[str, ...]
     browser_path: str
+    access_token: str = ""
+    allowed_scan_roots: tuple[Path, ...] = ()
 
     def ensure_dirs(self) -> None:
         """确保运行期数据目录存在。"""
@@ -52,6 +54,14 @@ def load_config() -> AppConfig:
     )
     allowed_origins = tuple(o.strip() for o in origins_env.split(",") if o.strip())
 
+    scan_roots_env = os.environ.get("REPOCV_ALLOWED_SCAN_ROOTS", "").strip()
+    allowed_scan_roots: list[Path] = []
+    if scan_roots_env:
+        for raw_part in scan_roots_env.replace(";", ",").split(","):
+            part = raw_part.strip()
+            if part:
+                allowed_scan_roots.append(Path(part).expanduser().resolve())
+
     cfg = AppConfig(
         project_root=root,
         templates_dir=root / "shared" / "templates",
@@ -64,6 +74,8 @@ def load_config() -> AppConfig:
         port=int(os.environ.get("REPOCV_PORT", "8765")),
         allowed_origins=allowed_origins,
         browser_path=os.environ.get("REPOCV_BROWSER_PATH", "").strip(),
+        access_token=os.environ.get("REPOCV_ACCESS_TOKEN", "").strip(),
+        allowed_scan_roots=tuple(allowed_scan_roots),
     )
     cfg.ensure_dirs()
     return cfg

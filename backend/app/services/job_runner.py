@@ -14,10 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.db.models import ScanJob
 from app.db.session import SessionLocal
+from app.logging_config import get_logger
 from app.schemas.ingestion import ScanJobRead
 
+logger = get_logger("job_runner")
 _LOCK = threading.Lock()
 _SUBSCRIBERS: dict[str, list[queue.Queue[dict[str, Any] | None]]] = {}
+_MAX_RETAINED_JOBS = 50
 
 
 def _utcnow() -> datetime:
@@ -27,6 +30,20 @@ def _utcnow() -> datetime:
 def _format_sse(event_type: str, data: dict[str, Any]) -> str:
     payload = json.dumps(data, ensure_ascii=False)
     return f"event: {event_type}\ndata: {payload}\n\n"
+
+
+def _prune_old_jobs(db: Session, max_keep: int = _MAX_RETAINED_JOBS) -> None:
+    """自动清理超限的已完成/失败扫描任务，防止 SQLite 体积无限增长。"""
+    stale_ids = [
+        row[0]
+        for row in db.query(ScanJob.id)
+        .filter(ScanJob.status.in_(("completed", "failed", "cancelled")))
+        .order_by(ScanJob.created_at.desc())
+        .offset(max_keep)
+        .all()
+    ]
+    if stale_ids:
+        db.query(ScanJob).filter(ScanJob.id.in_(stale_ids)).delete(synchronize_session=False)
 
 
 def create_job(db: Session, job_type: str, progress_total: int = 0) -> ScanJob:
@@ -40,6 +57,7 @@ def create_job(db: Session, job_type: str, progress_total: int = 0) -> ScanJob:
         events_json=[],
     )
     db.add(job)
+    _prune_old_jobs(db)
     db.commit()
     db.refresh(job)
     return job
@@ -157,6 +175,7 @@ def run_in_background(job_id: str, worker_fn: Callable[[Callable[..., None]], di
             summary = worker_fn(_emit)
             finish_job(job_id, status="completed", summary=summary or {})
         except Exception as exc:
+            logger.exception("后台任务 %s 执行失败：%s", job_id, exc)
             finish_job(job_id, status="failed", error_message=str(exc))
 
     thread = threading.Thread(target=_runner, name=f"repocv-{job_id}", daemon=True)

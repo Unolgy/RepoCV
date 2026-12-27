@@ -5,13 +5,16 @@ services:
       dockerfile: Dockerfile
     container_name: repocv
     ports:
-      - "8765:8765"
+      - "127.0.0.1:8765:8765"
     volumes:
       - ./data:/app/data
     environment:
       - REPOCV_HOST=0.0.0.0
       - REPOCV_PORT=8765
       - REPOCV_DATA_DIR=/app/data
+      # 若需对局域网或公网开放，请取消注释并设置访问口令与目录扫描白名单：
+      # - REPOCV_ACCESS_TOKEN=replace-with-strong-token
+      # - REPOCV_ALLOWED_SCAN_ROOTS=/app/data/vault_files
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/api/v1/health"]

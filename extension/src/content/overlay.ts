@@ -16,6 +16,7 @@ export interface OverlayCallbacks {
   onFallbackAnalyzeJd: (jdText: string) => void;
   onFallbackAnalyzeHr: (hrMsg: string) => void;
   onMarkReplied: (convId: string, content: string) => void;
+  onSelfCheckSelectors: () => void;
 }
 
 const OVERLAY_CSS = `
@@ -96,6 +97,7 @@ export class BossOverlay {
   private currentJob: DiscoveredJobPayload | null = null;
   private currentOpener: OpenerPayload | null = null;
   private currentChat: IncomingReplyPayload | null = null;
+  private selfCheckLines: string[] = [];
   private logs: string[] = [];
 
   constructor(cb: OverlayCallbacks) {
@@ -149,6 +151,11 @@ export class BossOverlay {
   setCurrentChat(chat: IncomingReplyPayload | null) {
     this.currentChat = chat;
     if (chat) this.tab = "chat";
+    this.render();
+  }
+
+  setSelfCheckResults(lines: string[]) {
+    this.selfCheckLines = lines;
     this.render();
   }
 
@@ -264,13 +271,20 @@ export class BossOverlay {
     } else {
       bodyHtml = `
         <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <strong style="font-size:11.5px;">页面选择器自检</strong>
+            <button class="btn" id="self-check-btn">自检当前页面</button>
+          </div>
+          <div class="logs">${this.selfCheckLines.length ? this.selfCheckLines.map((l) => `<div>${esc(l)}</div>`).join("") : "<div>如遇抓不到岗位或输入框，点此自检当前页面匹配情况。</div>"}</div>
+        </div>
+        <div class="card">
           <div style="font-weight:600;margin-bottom:4px;">兜底：粘贴岗位 JD 快速评估</div>
           <textarea id="fb-jd" placeholder="如 Boss 页面改版，直接把 JD 粘贴到这里评估并生成开场白..."></textarea>
           <div class="row"><button class="btn pri" id="fb-jd-btn">评估 JD</button></div>
         </div>
         <div class="card">
           <div style="font-weight:600;margin-bottom:4px;">兜底：粘贴 HR 消息分析回复</div>
-          <textarea id="fb-hr" placeholder="直接粘贴对方刚发的消息，立刻分析绿/黄/红风险并拟稿..."></textarea>
+          <textarea id="fb-hr" placeholder="直接粘贴对方刚发的消息，立刻分析风险并生成回复..."></textarea>
           <div class="row"><button class="btn dark" id="fb-hr-btn">分析回复</button></div>
         </div>
       `;
@@ -290,7 +304,7 @@ export class BossOverlay {
         <div class="tabs">
           <button class="tab${this.tab === "job" ? " active" : ""}" data-tab="job">岗位匹配</button>
           <button class="tab${this.tab === "chat" ? " active" : ""}" data-tab="chat">HR 对话</button>
-          <button class="tab${this.tab === "fallback" ? " active" : ""}" data-tab="fallback">兜底粘贴</button>
+          <button class="tab${this.tab === "fallback" ? " active" : ""}" data-tab="fallback">兜底与自检</button>
         </div>
         <div class="body">${bodyHtml}</div>
       </div>`;
@@ -342,6 +356,7 @@ export class BossOverlay {
       const val = (this.shadow.getElementById("fb-hr") as HTMLTextAreaElement | null)?.value.trim();
       if (val) this.cb.onFallbackAnalyzeHr(val);
     });
+    this.shadow.getElementById("self-check-btn")?.addEventListener("click", this.cb.onSelfCheckSelectors);
   }
 }
 

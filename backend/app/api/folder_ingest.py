@@ -91,6 +91,8 @@ def scan_local_folder_path(
     """直扫本机文件夹路径（基于 SHA256 增量去重），返回异步 SSE job_id。"""
     try:
         entries = collect_files_from_path(payload.folder_path, recursive=payload.recursive)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

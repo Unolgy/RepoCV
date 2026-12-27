@@ -91,6 +91,38 @@ describe("bossAdapter", () => {
     expect(document.getElementById("chat-input")?.textContent).toBe("这是纯文本回复");
   });
 
+  it("runs DOM selector self-check for chat and job_detail pages", () => {
+    document.body.innerHTML = `
+      <div class="chat-conversation">
+        <div class="base-info"><span class="name">李女士</span></div>
+        <ul><li class="message-item item-friend"><div class="text">你好</div></li></ul>
+      </div>
+      <div id="chat-input" contenteditable="true"></div>
+      <button class="btn-send">发送</button>
+    `;
+    const chatCheck = bossAdapter.runSelectorSelfCheck(
+      document,
+      "https://www.zhipin.com/web/geek/chat"
+    );
+    expect(chatCheck.pageMode).toBe("chat");
+    expect(chatCheck.items.every((item) => item.ok && item.matchedCount > 0)).toBe(true);
+
+    document.body.innerHTML = `
+      <div class="job-detail-box">
+        <div class="job-name">后端工程师</div>
+        <div class="job-detail-body"><div class="desc">负责服务端研发</div></div>
+      </div>
+      <div class="sider-company"><div class="company-info">公司简介</div></div>
+      <a class="btn-startchat">立即沟通</a>
+    `;
+    const detailCheck = bossAdapter.runSelectorSelfCheck(
+      document,
+      "https://www.zhipin.com/job_detail/abc.html"
+    );
+    expect(detailCheck.pageMode).toBe("job_detail");
+    expect(detailCheck.items.every((item) => item.ok)).toBe(true);
+  });
+
   it("validates built dist/manifest.json assets exist", () => {
     const distDir = resolve(__dirname, "../../dist");
     const manifestPath = resolve(distDir, "manifest.json");

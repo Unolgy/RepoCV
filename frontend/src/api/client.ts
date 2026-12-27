@@ -814,4 +814,41 @@ export const api = {
     requestJson<HrConversation>(`/api/v1/pilot/conversations/${convId}/toggle-pause`, {
       method: "POST",
     }),
+
+  // 系统诊断、全库备份与清空演示数据
+  getSystemDiagnostics: () =>
+    requestJson<{
+      db_size_bytes: number;
+      wal_size_bytes: number;
+      exports_count: number;
+      scan_jobs_count: number;
+      resume_count: number;
+      fact_count: number;
+      last_llm_error: {
+        section: string;
+        model: string;
+        status_code: number | null;
+        reason: string;
+        timestamp: string;
+      } | null;
+      access_token_enabled: boolean;
+      allowed_scan_roots_count: number;
+    }>("/api/v1/system/diagnostics"),
+  downloadSystemBackup: async (): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch("/api/v1/system/backup");
+    if (!res.ok) {
+      throw new ApiError(res.status, `导出备份失败 (${res.status})`);
+    }
+    const cd = res.headers.get("Content-Disposition") || "";
+    const match = cd.match(/filename="?([^";]+)"?/i);
+    return {
+      blob: await res.blob(),
+      filename: match ? match[1] : "repocv_backup.zip",
+    };
+  },
+  resetDemoData: () =>
+    requestJson<{ reset: boolean; resume_id: string; title: string }>(
+      "/api/v1/system/reset-demo",
+      { method: "POST" }
+    ),
 };

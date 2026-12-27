@@ -1,4 +1,4 @@
-"""RepoCV 三层分离核心数据表 ORM 模型（9 张表）。"""
+"""RepoCV 三层分离核心数据表 ORM 模型。"""
 
 from __future__ import annotations
 

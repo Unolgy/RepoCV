@@ -12,7 +12,7 @@
   margin: 0;
   padding: 0;
   background: #e5e7eb;
-  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
 }
 
 .repocv-doc,
@@ -44,7 +44,7 @@
   --rc-photo-scale: 1;
 
   color: var(--rc-ink);
-  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
   font-size: var(--rc-font-size);
   line-height: var(--rc-line-height);
   text-rendering: optimizeLegibility;
@@ -361,7 +361,7 @@
 
 /* 全局字体风格切换 */
 .repocv-doc[data-font="sans"] {
-  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
 }
 
 .repocv-doc[data-font="serif"] {

@@ -58,51 +58,31 @@ from app.schemas.pilot import (
 from app.schemas.resume import ResumeDocument
 from app.services.ai_cache import build_cache_key, get_cached_result, set_cached_result
 from app.services.anti_slop_guard import lint_text
-from app.services.ats_scorer import _KNOWN_TERMS, extract_jd_keywords, score_jd_match
+from app.services.ats_scorer import extract_jd_keywords, score_jd_match
 from app.services.crypto import decrypt_json, encrypt_json
 from app.services.llm_client import LlmClient
+from app.services.pilot_fsm import (
+    _INTERVIEW_TIME_RE,
+    _MEETING_TOOL_RE,
+    _classify_hr_message as _fsm_classify_hr_message,
+    _detect_persona,
+    _extract_interview_info,
+)
+from app.services.pilot_text import (
+    _BOSS_BUZZWORD_MAP,
+    _METRIC_RE,
+    _casualize_bullet,
+    _natural_project_name,
+    parse_hr_active_days,
+    parse_salary_k,
+    split_into_boss_bubbles,
+    strip_markdown_for_boss,
+)
 
 _PILOT_TOKEN_SETTING_KEY = "pilot_token"
 
 _DEFAULT_EXCLUDE_KEYWORDS = ["外包", "驻场", "OD", "培训", "销售", "客服", "电销"]
 _DEFAULT_TARGET_ROLES = ["后端开发", "全栈开发", "AI 应用"]
-
-_SALARY_K_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-–~至]\s*(\d+(?:\.\d+)?)\s*[kK]")
-_SALARY_DAY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-–~至]\s*(\d+(?:\.\d+)?)\s*元\s*/\s*天")
-_SALARY_SINGLE_K_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[kK]")
-_METRIC_RE = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:spans/s|QPS|TPS|ms|%|倍|万|亿|条|人|秒|分钟|s\b)")
-
-_BOSS_BUZZWORD_MAP: tuple[tuple[str, str], ...] = (
-    ("全链路闭环", "完整流程"),
-    ("白盒溯源", "逐条回溯来源"),
-    ("主导/核心参与过", "做过"),
-    ("主导/核心参与", "做过"),
-    ("主导/参与过", "做过"),
-    ("主导/参与", "做过"),
-    ("比较贴合我之前的方向", "和我平时做的方向挺像"),
-    ("非常荣幸", "很高兴"),
-    ("深感认同", "挺认同"),
-    ("毛遂自荐", "来聊聊"),
-    ("想顺便请教下", "好奇问下"),
-    ("实话实说，", "这块我老实说"),
-    ("我这边的情况是：", ""),
-    ("高度契合", "比较贴合"),
-    ("非常契合", "比较匹配"),
-    ("赋能", "支撑"),
-    ("闭环", "完整流程"),
-    ("抓手", "具体手段"),
-    ("护栏", "校验规则"),
-    ("颗粒度", "粒度"),
-    ("多维", "多方面"),
-    ("贵司", "你们团队"),
-    ("底座", "基础服务"),
-)
-
-_INTERVIEW_TIME_RE = re.compile(
-    r"(?:周[一二三四五六日天]|星期[一二三四五六日天]|今天|明天|后天|下周[一二三四五六日天]|\d{1,2}月\d{1,2}[日号])"
-    r"[^。\n,，]{0,10}?(?:(?:上午|下午|晚上)\s*)?(?:\d{1,2}[:：点]\d{0,2}(?:分)?)?"
-)
-_MEETING_TOOL_RE = re.compile(r"(腾讯会议|飞书会议|钉钉会议|Zoom|Teams|线下面试|现场面试|电话面试)", re.IGNORECASE)
 
 _LLM_UNCONFIGURED_MSG = (
     "尚未配置文本大模型，请先在右上角设置中配置（如DeepSeek、OpenAI或本地Ollama），"
@@ -290,132 +270,8 @@ def get_pilot_status(db: Session, platform: str = "boss") -> PilotStatusResponse
 
 
 # ---------------------------------------------------------------------------
-# Boss 聊天文本净化（剥离 Markdown 与 AI 黑话 + 短句拆气泡）
+# L1 规则筛选与去重（文本与薪资工具已拆至 pilot_text.py）
 # ---------------------------------------------------------------------------
-
-
-def strip_markdown_for_boss(text: str) -> str:
-    """将文本净化为适合 Boss 直聘聊天窗口发送的真人口语纯文本，保留 C++、18,000 spans/s 等技术写法。"""
-    s = (text or "").strip()
-    if not s:
-        return ""
-    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
-    s = re.sub(r"__([^_]+)__", r"\1", s)
-    s = re.sub(r"`([^`]+)`", r"\1", s)
-    s = re.sub(r"^\s{0,3}(?:#{1,6}|[-*•◦▪◆▸])\s+", "", s, flags=re.MULTILINE)
-    s = re.sub(r"^\s*\d+[.、)]\s+", "", s, flags=re.MULTILINE)
-    s = re.sub(r"^\s*[①②③④⑤⑥⑦⑧⑨⑩]\s*", "", s, flags=re.MULTILINE)
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1", s)
-    s = re.sub(r"[「」『』【】]", "", s)
-    s = re.sub(r"—+", "，", s)
-    for bad, good in _BOSS_BUZZWORD_MAP:
-        s = s.replace(bad, good)
-    s = re.sub(r"[ \t]+([，。！？；：、])", r"\1", s)
-    s = re.sub(r"，{2,}", "，", s)
-    s = re.sub(r"。{2,}", "。", s)
-    s = re.sub(r"[，,]\s*([。！？])", r"\1", s)
-    s = re.sub(r"。\s*[，,]", "。", s)
-    s = re.sub(r"([\u4e00-\u9fff])[ \t]+([A-Za-z0-9])", r"\1\2", s)
-    s = re.sub(r"([A-Za-z0-9%])[ \t]+([\u4e00-\u9fff])", r"\1\2", s)
-    s = re.sub(r"[ \t]+\n", "\n", s)
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    s = re.sub(r"[ \t]{2,}", " ", s)
-    return s.strip()
-
-
-def _natural_project_name(name: str) -> str:
-    """将长简历项目标题缩短为聊天里自然的简称，避免背完整简历行标题。"""
-    clean = strip_markdown_for_boss(name or "").strip()
-    if not clean:
-        return "这个项目"
-    m = re.match(r"^([A-Za-z][A-Za-z0-9._-]{2,20})\s*[\u4e00-\u9fff]", clean)
-    if m:
-        return m.group(1)
-    head = re.split(r"[|｜/·:：\-–—]", clean, maxsplit=1)[0].strip()
-    if 2 <= len(head) <= 14:
-        return head
-    return clean[:14].rstrip("，,、 ")
-
-
-def _casualize_bullet(bullet: str) -> str:
-    """去掉简历要点开头的书面小标题标签（如 增量索引与双路检索：），保留自然中文语句。"""
-    clean = strip_markdown_for_boss(bullet or "").strip()
-    clean = re.sub(r"^[\u4e00-\u9fffA-Za-z0-9+/#&·]{2,14}[:：]\s*", "", clean)
-    return clean.strip()
-
-
-def split_into_boss_bubbles(text: str, max_single_len: int = 115) -> list[str]:
-    """长回复按中文句界拆成最多 2 条自然短气泡，模拟真人打字节奏。"""
-    clean = strip_markdown_for_boss(text)
-    if not clean:
-        return []
-    if len(clean) <= max_single_len:
-        return [clean]
-    parts = [p.strip() for p in re.split(r"(?<=[。！？；\n])", clean) if p.strip()]
-    if len(parts) <= 1:
-        return [clean]
-    first: list[str] = []
-    cur_len = 0
-    for idx, p in enumerate(parts):
-        if idx > 0 and cur_len + len(p) > max_single_len:
-            second = "".join(parts[idx:]).strip()
-            return ["".join(first).strip(), second] if second else ["".join(first).strip()]
-        first.append(p)
-        cur_len += len(p)
-    return [clean]
-
-
-# ---------------------------------------------------------------------------
-# 薪资、HR 活跃度解析与 L1 规则筛选
-# ---------------------------------------------------------------------------
-
-
-def parse_salary_k(salary_raw: str) -> tuple[int | None, int | None]:
-    raw = (salary_raw or "").strip()
-    if not raw or "面议" in raw:
-        return None, None
-    m_k = _SALARY_K_RE.search(raw)
-    if m_k:
-        return int(round(float(m_k.group(1)))), int(round(float(m_k.group(2))))
-    m_day = _SALARY_DAY_RE.search(raw)
-    if m_day:
-        low_k = max(1, int(round(float(m_day.group(1)) * 21.75 / 1000.0)))
-        high_k = max(low_k, int(round(float(m_day.group(2)) * 21.75 / 1000.0)))
-        return low_k, high_k
-    m_single = _SALARY_SINGLE_K_RE.search(raw)
-    if m_single:
-        v = int(round(float(m_single.group(1))))
-        return v, v
-    return None, None
-
-
-def parse_hr_active_days(hr_active_text: str) -> int | None:
-    t = (hr_active_text or "").strip()
-    if not t:
-        return None
-    if any(k in t for k in ("刚刚", "在线", "今日", "今天", "分钟前", "小时前")):
-        return 0
-    if "昨日" in t or "昨天" in t:
-        return 1
-    if "3日" in t or "三天" in t:
-        return 3
-    if "本周" in t or "7日" in t or "一周" in t:
-        return 5
-    if "本月" in t or "30天" in t or "近一月" in t:
-        return 15
-    if "2个月" in t or "两月" in t:
-        return 60
-    if "3个月" in t or "三月" in t:
-        return 90
-    if "半年" in t or "停招" in t or "一年" in t or "去年" in t:
-        return 180
-    m = re.search(r"(\d+)\s*天", t)
-    if m:
-        return int(m.group(1))
-    m_mon = re.search(r"(\d+)\s*个?月", t)
-    if m_mon:
-        return int(m_mon.group(1)) * 30
-    return None
 
 
 def _compute_dedup_key(platform: str, external_job_id: str, company: str, title: str, city: str) -> str:
@@ -902,7 +758,8 @@ def generate_project_pitch_cards(
             user_prompt = json.dumps(info, ensure_ascii=False)
             llm_out = llm.chat_json(sys_prompt, user_prompt, temperature=0.25)
             if not isinstance(llm_out, dict):
-                raise LlmGenerationError(f"AI生成「{p_name}」话术失败，请检查模型配置或稍后重试。")
+                detail = f"（{llm.last_error}）" if getattr(llm, "last_error", "") else ""
+                raise LlmGenerationError(f"AI生成「{p_name}」话术失败{detail}，请检查模型配置或稍后重试。")
             for k in ("pitch_15s", "pitch_60s", "deep_dive", "honest_boundary"):
                 val = strip_markdown_for_boss(str(llm_out.get(k) or ""))
                 if val:
@@ -1122,7 +979,8 @@ def generate_job_opener(db: Session, job: DiscoveredJob, payload: GenerateOpener
         )
         llm_out = llm.chat_json(sys_prompt, user_prompt, temperature=0.35)
         if not isinstance(llm_out, dict) or not str(llm_out.get("opener_text") or "").strip():
-            raise LlmGenerationError("AI生成开场白失败，请检查模型配置或稍后重试。")
+            detail = f"（{llm.last_error}）" if getattr(llm, "last_error", "") else ""
+            raise LlmGenerationError(f"AI生成开场白失败{detail}，请检查模型配置或稍后重试。")
         opener = strip_markdown_for_boss(str(llm_out["opener_text"]))
         if not opener:
             raise LlmGenerationError("AI返回的开场白为空，请重试。")
@@ -1227,133 +1085,15 @@ def sync_job_to_application(db: Session, job: DiscoveredJob, payload: SyncApplic
 
 
 # ---------------------------------------------------------------------------
-# HR 自动对话有限状态机（角色识别 + 绿/黄/红路由 + 防幻觉边界）
+# HR 自动对话状态机（核心分类规则已拆至 pilot_fsm.py）
 # ---------------------------------------------------------------------------
-
-
-def _detect_persona(hr_title: str, message_text: str) -> str:
-    t = f"{hr_title} {message_text}".lower()
-    if any(k in t for k in ("猎头", "顾问", "headhunter")):
-        return "headhunter"
-    if any(k in t for k in ("总监", "架构师", "负责人", "tech lead", "cto", "leader", "主管", "经理", "工程师", "研发", "算法", "主程")):
-        if not any(k in hr_title.lower() for k in ("招聘", "hr", "人事")):
-            return "tech_lead"
-    if any(k in message_text for k in ("底层", "原理", "架构", "并发", "qps", "吞吐", "源码", "怎么实现", "权衡", "压测")):
-        return "tech_lead"
-    return "hr"
-
-
-def _collect_user_skill_corpus(db: Session) -> str:
-    parts: list[str] = []
-    for row in db.query(ResumeVersion).all():
-        parts.append(_resume_plain_text(row))
-    for fact in db.query(FactItem).filter(FactItem.verification_status == "verified").all():
-        parts.extend([fact.title, fact.source_excerpt, json.dumps(fact.content_json or {}, ensure_ascii=False)])
-    for p in db.query(ProjectPitchCard).all():
-        parts.extend([p.project_name, *(p.tech_keywords_json or []), p.pitch_60s, p.deep_dive])
-    return "\n".join(parts).lower()
-
-
-def _detect_ungrounded_asked_terms(db: Session, message_text: str) -> list[str]:
-    if not re.search(r"(会不会|会用|熟悉|了解|做过|用过|掌握|精通|经验吗|有没有)", message_text):
-        return []
-    corpus = _collect_user_skill_corpus(db)
-    msg_low = message_text.lower()
-    ungrounded: list[str] = []
-    for term in _KNOWN_TERMS:
-        if len(term) < 2:
-            continue
-        t_low = term.lower()
-        # 英文短词使用边界匹配避免误伤（如 go 命中 google）
-        if re.fullmatch(r"[a-z0-9.+#-]+", t_low):
-            if not re.search(rf"(?<![a-z0-9]){re.escape(t_low)}(?![a-z0-9])", msg_low):
-                continue
-        else:
-            if t_low not in msg_low:
-                continue
-        if t_low not in corpus:
-            ungrounded.append(term)
-    # 额外检测常见新兴技术词不在 _KNOWN_TERMS 中
-    for extra in ("Solidity", "Web3", "Flutter", "SwiftUI", "Unity", "Unreal"):
-        if extra.lower() in msg_low and extra.lower() not in corpus and extra not in ungrounded:
-            ungrounded.append(extra)
-    return list(dict.fromkeys(ungrounded))
-
-
-def _extract_interview_info(message_text: str) -> dict[str, Any]:
-    tm = _INTERVIEW_TIME_RE.search(message_text)
-    tool = _MEETING_TOOL_RE.search(message_text)
-    return {
-        "raw_time_hint": tm.group(0).strip() if tm else "",
-        "meeting_tool": tool.group(0).strip() if tool else "",
-        "summary": message_text[:120].strip(),
-    }
 
 
 def _classify_hr_message(
     db: Session,
     message_text: str,
 ) -> tuple[str, str, str, str, list[str], dict[str, Any]]:
-    """返回 (intent, new_state, risk_level, risk_reason, ungrounded_terms, extracted_interview)。"""
-    text = message_text.strip()
-    ungrounded = _detect_ungrounded_asked_terms(db, text)
-
-    if any(k in text for k in ("约面", "面试时间", "一面", "二面", "三面", "腾讯会议", "飞书会议", "钉钉会议", "方便面试")):
-        return (
-            "interview_invite",
-            "interview_invited",
-            "red",
-            "涉及具体面试邀约与时间确认，已暂停自动回复并提取时间",
-            ungrounded,
-            _extract_interview_info(text),
-        )
-    if any(k in text for k in ("期望薪资", "薪资范围", "底薪", "月薪", "年包", "总包", "降薪", "期望多少", "薪资预期")):
-        return (
-            "salary_negotiation",
-            "logistics_check",
-            "red",
-            "涉及薪资谈判，强制交由本人确认",
-            ungrounded,
-            {},
-        )
-    if re.search(r"(微信|vx|v信|加个微|手机号|电话联系|留个电话)", text, re.IGNORECASE):
-        return (
-            "contact_exchange",
-            "logistics_check",
-            "red",
-            "对方索要私人联系方式，强制由本人决定",
-            ungrounded,
-            {},
-        )
-    if any(k in text for k in ("笔试", "测评", "算法题链接", "机试")):
-        return (
-            "online_assessment",
-            "tech_check",
-            "red",
-            "收到笔试/测评信息，已提醒本人处理",
-            ungrounded,
-            {},
-        )
-    if ungrounded:
-        return (
-            "ungrounded_skill",
-            "tech_check",
-            "red",
-            f"对方询问了事实库未记录的技术（{'、'.join(ungrounded[:4])}），严禁瞎编，请本人确认",
-            ungrounded,
-            {},
-        )
-    if re.search(r"(发.*简历|附件简历|一份简历|看下简历|简历发我)", text):
-        return ("resume_request", "resume_requested", "green", "对方索要附件简历（常规消息）", [], {})
-    if any(k in text for k in ("到岗", "实习几个月", "实习多久", "每周几天", "毕业", "在校", "哪年届", "远程", "坐班", "工作城市")):
-        return ("logistics_check", "logistics_check", "green", "询问到岗或基本情况（按你的设置回复）", [], {})
-    if any(k in text for k in ("底层", "原理", "架构", "怎么实现", "高并发", "qps", "吞吐", "为什么选", "怎么优化", "压测", "排查")):
-        return ("tech_deep_dive", "tech_check", "yellow", "技术细节追问，建议确认引用证据后发送", [], {})
-    if any(k in text for k in ("介绍", "项目", "做过什么", "亮点", "负责什么")):
-        return ("project_intro", "tech_check", "green", "常规项目介绍（引用已核验讲解卡）", [], {})
-    if any(k in text for k in ("换个岗位", "考虑其他", "另一个岗")):
-        return ("role_change", "icebreak", "yellow", "对方推荐调剂岗位，建议确认", [], {})
-    return ("icebreak", "icebreak", "green", "常规打招呼（常规消息）", [], {})
+    return _fsm_classify_hr_message(db, message_text, _resume_plain_text)
 
 
 def handle_incoming_hr_message(db: Session, payload: IncomingHrMessageRequest) -> IncomingHrMessageResponse:
@@ -1586,7 +1326,8 @@ def handle_incoming_hr_message(db: Session, payload: IncomingHrMessageRequest) -
             else:
                 ai_error = "AI未返回有效回复建议，请检查模型配置或稍后重试。"
         else:
-            ai_error = "AI回复生成失败，请检查模型配置或稍后重试。"
+            detail = f"（{llm.last_error}）" if getattr(llm, "last_error", "") else ""
+            ai_error = f"AI回复生成失败{detail}，请检查模型配置或稍后重试。"
 
     primary_bubbles: list[str] = []
     if options:

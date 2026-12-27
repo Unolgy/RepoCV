@@ -61,7 +61,8 @@ async function init() {
     void chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/job" });
   });
   el("open-console").addEventListener("click", () => {
-    void chrome.tabs.create({ url: "http://127.0.0.1:5173/" });
+    const target = cfg.workbenchUrl || cfg.backendUrl || "http://127.0.0.1:8765/";
+    void chrome.tabs.create({ url: target.endsWith("/") ? target : `${target}/` });
   });
 
   el("btn-save").addEventListener("click", async () => {

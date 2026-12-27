@@ -275,4 +275,52 @@ export const bossAdapter: PlatformAdapter = {
     btn.click();
     return true;
   },
+
+  runSelectorSelfCheck(doc: Document, url: string) {
+    const pageMode = this.detectPageMode(url);
+    const countAny = (selectors: readonly string[]) => {
+      for (const sel of selectors) {
+        try {
+          const n = doc.querySelectorAll(sel).length;
+          if (n > 0) return n;
+        } catch {
+          // ignore
+        }
+      }
+      return 0;
+    };
+
+    const specs: Array<[string, string, readonly string[]]> =
+      pageMode === "chat"
+        ? [
+            ["chatConversation", "聊天会话容器", BOSS_SELECTORS.chatConversation],
+            ["chatHeaderName", "对方姓名", BOSS_SELECTORS.chatHeaderName],
+            ["chatMessageItem", "消息气泡列表", BOSS_SELECTORS.chatMessageItem],
+            ["chatInput", "聊天输入框", BOSS_SELECTORS.chatInput],
+            ["chatSendBtn", "发送按钮", BOSS_SELECTORS.chatSendBtn],
+          ]
+        : pageMode === "job_detail"
+        ? [
+            ["detailContainer", "详情容器", BOSS_SELECTORS.detailContainer],
+            ["detailTitle", "岗位标题", BOSS_SELECTORS.detailTitle],
+            ["detailJd", "JD 正文", BOSS_SELECTORS.detailJd],
+            ["detailCompanyIntro", "公司简介", BOSS_SELECTORS.detailCompanyIntro],
+            ["startChatBtn", "沟通按钮", BOSS_SELECTORS.startChatBtn],
+          ]
+        : [
+            ["jobCard", "岗位卡片", BOSS_SELECTORS.jobCard],
+            ["detailTitle", "详情标题", BOSS_SELECTORS.detailTitle],
+            ["detailJd", "JD 正文", BOSS_SELECTORS.detailJd],
+            ["detailCompanyIntro", "公司简介", BOSS_SELECTORS.detailCompanyIntro],
+            ["startChatBtn", "沟通按钮", BOSS_SELECTORS.startChatBtn],
+          ];
+
+    return {
+      pageMode,
+      items: specs.map(([key, label, selectors]) => {
+        const matchedCount = countAny(selectors);
+        return { key, label, matchedCount, ok: matchedCount > 0 };
+      }),
+    };
+  },
 };
