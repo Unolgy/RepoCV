@@ -5,6 +5,7 @@ export interface ExtensionConfig {
   enabled: boolean;
   autoGreetEnabled: boolean;
   autoChatEnabled: boolean;
+  selectorOverrides?: Record<string, string[]>;
 }
 
 export interface PendingOpener {
@@ -22,6 +23,7 @@ export const DEFAULT_CONFIG: ExtensionConfig = {
   enabled: true,
   autoGreetEnabled: false,
   autoChatEnabled: false,
+  selectorOverrides: {},
 };
 
 export const CONFIG_STORAGE_KEY = "repocv_pilot_config";

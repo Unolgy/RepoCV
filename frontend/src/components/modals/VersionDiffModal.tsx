@@ -154,6 +154,52 @@ export const VersionDiffModal: React.FC<{ onClose: () => void }> = ({ onClose })
     ? diff.moduleDiffs.filter((m) => !onlyDiff || m.status !== "same")
     : [];
 
+  const canSyncAll = Boolean(
+    diff &&
+      (diff.basicsDiffs.some((b) => b.status === "modified" || b.status === "only_in_target") ||
+        diff.moduleDiffs.some(
+          (m) => Boolean(m.targetModule) && (m.status === "modified" || m.status === "only_in_target")
+        ))
+  );
+
+  const syncAllDiffs = () => {
+    if (!diff) return;
+    const basicsToSync = diff.basicsDiffs.filter(
+      (b) => b.status === "modified" || b.status === "only_in_target"
+    );
+    const modulesToSync = diff.moduleDiffs.filter(
+      (m) => Boolean(m.targetModule) && (m.status === "modified" || m.status === "only_in_target")
+    );
+    if (basicsToSync.length === 0 && modulesToSync.length === 0) return;
+
+    updateDocument((draft) => {
+      for (const bf of basicsToSync) {
+        draft.basics[bf.key] = bf.targetValue;
+      }
+      for (const md of modulesToSync) {
+        if (!md.targetModule) continue;
+        const clone = JSON.parse(JSON.stringify(md.targetModule)) as NonNullable<
+          ModuleDiff["targetModule"]
+        >;
+        const idx = draft.modules.findIndex(
+          (m) => m.id === md.currentModule?.id || m.id === clone.id
+        );
+        if (idx >= 0) {
+          draft.modules[idx] = {
+            ...clone,
+            id: draft.modules[idx].id,
+            order: draft.modules[idx].order,
+          };
+        } else {
+          draft.modules.push({ ...clone, visible: true, order: draft.modules.length });
+        }
+      }
+    }, true);
+    flashTip(
+      `已一键同步 ${basicsToSync.length} 项基础信息与 ${modulesToSync.length} 个模块（可 Ctrl+Z 一次撤销）`
+    );
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
@@ -238,6 +284,17 @@ export const VersionDiffModal: React.FC<{ onClose: () => void }> = ({ onClose })
               />
               仅看差异
             </label>
+            {canSyncAll && (
+              <button
+                type="button"
+                data-testid="version-diff-sync-all"
+                onClick={syncAllDiffs}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#0f6eb4] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0d5e9b]"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                一键同步全部差异
+              </button>
+            )}
           </div>
         </div>
 

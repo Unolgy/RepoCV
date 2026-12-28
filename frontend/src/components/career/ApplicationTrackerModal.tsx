@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Building2,
   CalendarClock,
+  Download,
+  ExternalLink,
   FileText,
   KanbanSquare,
   List,
@@ -15,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { sanitizeLinkUrl } from "../../engine/richText";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type {
@@ -105,6 +108,7 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [errMsg, setErrMsg] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // 新增 / 编辑表单
   const [formOpen, setFormOpen] = useState(false);
@@ -200,10 +204,54 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
   const handleDelete = async (id: string) => {
     try {
       await api.deleteApplication(id);
+      setConfirmDeleteId(null);
       await loadData();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "删除失败");
     }
+  };
+
+  const handleExportCsv = () => {
+    const csvCell = (val: string | number | null | undefined) => {
+      const s = String(val ?? "");
+      if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    };
+    const header = [
+      "公司",
+      "岗位",
+      "城市",
+      "薪资",
+      "当前阶段",
+      "匹配分",
+      "关联简历",
+      "下次面试时间",
+      "岗位链接",
+      "备注",
+      "更新时间",
+    ];
+    const rows = items.map((app) => [
+      app.company,
+      app.role,
+      app.city,
+      app.salary_range,
+      STATUS_META[app.status]?.label || app.status,
+      app.match_score ?? "",
+      app.resume_title_snapshot,
+      app.next_interview_at,
+      app.job_url,
+      app.notes,
+      app.updated_at,
+    ]);
+    const csv = `\uFEFF${[header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n")}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    a.href = url;
+    a.download = `投递记录-${stamp}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleJumpResume = async (resumeId: string | null) => {
@@ -316,6 +364,18 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
           </select>
 
           <div className="flex items-center gap-0.5">
+            {sanitizeLinkUrl(app.job_url) && (
+              <a
+                href={sanitizeLinkUrl(app.job_url)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-[#0f6eb4]"
+                title="打开岗位链接"
+                data-testid={`job-link-${app.company}`}
+              >
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -339,14 +399,35 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
             >
               <Pencil className="h-3 w-3" />
             </button>
-            <button
-              type="button"
-              onClick={() => void handleDelete(app.id)}
-              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-              title="删除"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
+            {confirmDeleteId === app.id ? (
+              <span className="inline-flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-testid={`confirm-delete-app-${app.id}`}
+                  onClick={() => void handleDelete(app.id)}
+                  className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-700"
+                >
+                  确认
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="rounded border border-slate-200 px-1 py-0.5 text-[10px] text-slate-500"
+                >
+                  取消
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-testid={`delete-app-${app.id}`}
+                onClick={() => setConfirmDeleteId(app.id)}
+                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                title="删除"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -415,6 +496,18 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
                 列表
               </button>
             </div>
+
+            <button
+              type="button"
+              data-testid="export-applications-csv"
+              disabled={items.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              title="导出当前投递台账为 CSV（可用 Excel 打开）"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0f6eb4]" />
+              导出 CSV
+            </button>
 
             <button
               type="button"
@@ -703,6 +796,17 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
                           {app.next_interview_at || app.notes || "—"}
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          {sanitizeLinkUrl(app.job_url) && (
+                            <a
+                              href={sanitizeLinkUrl(app.job_url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mr-2 inline-flex items-center gap-0.5 text-[11px] text-slate-500 hover:text-[#0f6eb4]"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              链接
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -723,13 +827,32 @@ export const ApplicationTrackerModal: React.FC<{ onClose: () => void }> = ({ onC
                           >
                             编辑
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(app.id)}
-                            className="text-[11px] text-rose-500 hover:text-rose-700"
-                          >
-                            删除
-                          </button>
+                          {confirmDeleteId === app.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleDelete(app.id)}
+                                className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                              >
+                                确认删除
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-[10.5px] text-slate-500"
+                              >
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(app.id)}
+                              className="text-[11px] text-rose-500 hover:text-rose-700"
+                            >
+                              删除
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

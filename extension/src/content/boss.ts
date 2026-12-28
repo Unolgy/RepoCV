@@ -1,4 +1,5 @@
 import { bossAdapter } from "../adapters/bossAdapter";
+import { setBossSelectorOverrides } from "../adapters/bossSelectors";
 import type {
   ApiProxyResponse,
   DiscoveredJobPayload,
@@ -12,6 +13,7 @@ import {
   clearPendingOpener,
   consumePendingOpener,
   type ExtensionConfig,
+  saveConfig,
   savePendingOpener,
 } from "../shared/storage";
 import { BossOverlay, renderCardBadge } from "./overlay";
@@ -60,13 +62,17 @@ async function notify(title: string, message: string, priority: "normal" | "high
     autoChatEnabled: false,
   };
   if (!config.enabled) return;
+  setBossSelectorOverrides(config.selectorOverrides || {});
 
-  // 实时监听弹窗修改开关，避免必须手动刷新 Boss 标签页
+  // 实时监听弹窗修改开关与选择器热覆写，避免必须手动刷新 Boss 标签页
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local" || !changes[CONFIG_STORAGE_KEY]) return;
     const next = changes[CONFIG_STORAGE_KEY].newValue as Partial<ExtensionConfig> | undefined;
     if (next && typeof next === "object") {
       config = { ...config, ...next };
+      if ("selectorOverrides" in next) {
+        setBossSelectorOverrides(config.selectorOverrides || {});
+      }
       overlay.addLog(
         `配置已实时更新：自动打招呼=${config.autoGreetEnabled ? "开" : "关"}，自动回复=${config.autoChatEnabled ? "开" : "关"}`
       );
@@ -430,7 +436,46 @@ async function notify(title: string, message: string, priority: "normal" | "high
       ];
       overlay.setSelfCheckResults(lines);
     },
+    onSaveSelectorOverrides: (rawJson) => {
+      void (async () => {
+        try {
+          const parsed = JSON.parse(rawJson) as Record<string, string[]>;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            overlay.setSelfCheckResults(["JSON 格式须为对象，例如 {\"jobCard\": [\".new-card\"]}" ]);
+            return;
+          }
+          setBossSelectorOverrides(parsed);
+          config = await saveConfig({ selectorOverrides: parsed });
+          overlay.setSelectorOverridesDraft(rawJson);
+          const report = bossAdapter.runSelectorSelfCheck(document, window.location.href);
+          overlay.setSelfCheckResults([
+            "已保存热覆写并重检：",
+            `页面类型：${report.pageMode}`,
+            ...report.items.map((it) => `${it.ok ? "✓" : "✗"} ${it.label}：命中 ${it.matchedCount} 个`),
+          ]);
+        } catch {
+          overlay.setSelfCheckResults(["JSON 解析失败，请检查引号与逗号格式"]);
+        }
+      })();
+    },
+    onResetSelectorOverrides: () => {
+      void (async () => {
+        setBossSelectorOverrides({});
+        config = await saveConfig({ selectorOverrides: {} });
+        overlay.setSelectorOverridesDraft("");
+        const report = bossAdapter.runSelectorSelfCheck(document, window.location.href);
+        overlay.setSelfCheckResults([
+          "已恢复默认选择器并重检：",
+          `页面类型：${report.pageMode}`,
+          ...report.items.map((it) => `${it.ok ? "✓" : "✗"} ${it.label}：命中 ${it.matchedCount} 个`),
+        ]);
+      })();
+    },
   });
+
+  if (config.selectorOverrides && Object.keys(config.selectorOverrides).length > 0) {
+    overlay.setSelectorOverridesDraft(JSON.stringify(config.selectorOverrides, null, 2));
+  }
 
   const tryApplyPendingOpener = async () => {
     if (bossAdapter.detectPageMode(window.location.href) !== "chat") return;

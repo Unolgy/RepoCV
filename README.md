@@ -30,7 +30,7 @@
 RepoCV/
 ├── shared/templates/     # 前后端共享的 SSOT 10 套模板 manifest 与纯 CSS
 ├── backend/              # FastAPI + SQLAlchemy 2.0 (SQLite WAL) + Playwright Pool + FastMCP
-│   └── app/mcp_server/   # repocv-mcp 服务端（6 Tools + 3 Resources）
+│   └── app/mcp_server/   # repocv-mcp 服务端（8 Tools + 4 Resources）
 ├── frontend/             # React 19 + TypeScript (Strict) + Vite + Tailwind + Zustand + dnd-kit
 ├── extension/            # Chrome MV3 扩展（Boss 直聘岗位筛选、纯 AI 话术与 HR 回复助手）
 ├── scripts/              # 一键启动脚本（自动探测可用 Python 环境）
@@ -124,5 +124,5 @@ docker compose up -d --build
 }
 ```
 
-暴露的核心 Tools：`scan_git_repos`、`ingest_local_folder`、`query_fact_vault`、`tailor_resume_for_jd`、`export_resume_pdf`、`lint_resume_quality`。  
-暴露的 Resources：`repocv://facts/summary`、`repocv://resumes`、`repocv://templates`。
+暴露的核心 Tools：`scan_git_repos`、`ingest_local_folder`、`query_fact_vault`、`tailor_resume_for_jd`、`export_resume_pdf`、`lint_resume_quality`、`list_job_applications`、`record_job_application`。  
+暴露的 Resources：`repocv://facts/summary`、`repocv://resumes`、`repocv://templates`、`repocv://applications/summary`。

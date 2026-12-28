@@ -10,9 +10,12 @@ from pathlib import Path
 from app.mcp_server.server import mcp
 from app.mcp_server.tools import (
     export_resume_pdf_tool,
+    get_applications_summary_resource,
     ingest_local_folder_tool,
     lint_resume_quality_tool,
+    list_job_applications_tool,
     query_fact_vault_tool,
+    record_job_application_tool,
     scan_git_repos_tool,
     tailor_resume_for_jd_tool,
 )
@@ -31,11 +34,14 @@ def test_mcp_registers_six_tools_and_three_resources() -> None:
         "tailor_resume_for_jd",
         "export_resume_pdf",
         "lint_resume_quality",
+        "list_job_applications",
+        "record_job_application",
     }.issubset(tool_names)
     assert {
         "repocv://facts/summary",
         "repocv://resumes",
         "repocv://templates",
+        "repocv://applications/summary",
     }.issubset(resource_uris)
 
 
@@ -91,3 +97,25 @@ def test_mcp_tools_end_to_end(tmp_path: Path) -> None:
     assert out_pdf.is_file() and out_pdf.stat().st_size > 5000
     assert pdf_res["verify"]["total_text_chars"] > 200
     assert json.dumps(pdf_res["verify"])
+
+    # 7. record_job_application & list_job_applications & resource
+    rec = record_job_application_tool(
+        company="MCP 测试公司",
+        role="AI 后端工程师",
+        status="interview_1",
+        jd_text="Python FastAPI Redis 分布式高并发",
+        resume_id="res_one_page_ai",
+        notes="测试记录",
+    )
+    assert rec["ok"] is True
+    assert rec["application"]["company"] == "MCP 测试公司"
+    assert rec["application"]["match_score"] is not None
+
+    apps = list_job_applications_tool(status="interviewing", keyword="MCP 测试")
+    assert apps["ok"] is True
+    assert apps["count"] >= 1
+    assert apps["stats"]["interview_count"] >= 1
+
+    summary_raw = get_applications_summary_resource()
+    summary = json.loads(summary_raw)
+    assert summary["total"] >= 1

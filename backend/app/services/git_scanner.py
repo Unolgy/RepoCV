@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
+from app.config import config
 from app.db.models import GitRepository
 from app.schemas.ingestion import GitProvider, GitRepoTier
 from app.services.llm_client import load_setting_dict, resolve_gh_cli_token
@@ -224,13 +225,18 @@ def _scan_local_repo_stats(repo_dir: Path) -> dict[str, Any]:
 
 def _discover_local_git_dirs(root_path: Path) -> list[Path]:
     """支持传入单个 Git 仓库目录或包含多个子仓库的父目录（深度 ≤ 2）。"""
-    if not root_path.exists() or not root_path.is_dir():
+    resolved = root_path.resolve()
+    if config.allowed_scan_roots and not any(
+        resolved.is_relative_to(allowed) for allowed in config.allowed_scan_roots
+    ):
+        raise PermissionError("当前目录不在允许扫描的白名单内（REPOCV_ALLOWED_SCAN_ROOTS）")
+    if not resolved.exists() or not resolved.is_dir():
         raise FileNotFoundError(f"本地目录不存在：{root_path}")
-    if (root_path / ".git").exists():
-        return [root_path]
+    if (resolved / ".git").exists():
+        return [resolved]
 
     found: list[Path] = []
-    for child in sorted(root_path.iterdir()):
+    for child in sorted(resolved.iterdir()):
         if not child.is_dir() or child.name in _IGNORED_DIRS:
             continue
         if (child / ".git").exists():

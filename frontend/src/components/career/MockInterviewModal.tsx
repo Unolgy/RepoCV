@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Award,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Download,
   Flag,
   History,
   Loader2,
@@ -19,6 +22,55 @@ import { useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { MockInterviewSession } from "../../types/career";
 import { ChatMarkdown } from "../common/ChatMarkdown";
+
+export function buildInterviewMarkdown(session: MockInterviewSession): string {
+  const lines: string[] = [
+    `# 模拟面试复盘：${session.company ? `${session.company} · ` : ""}${session.target_role}`,
+    "",
+    `- 面试强度：${session.difficulty === "hard" ? "大厂深挖" : "标准面试"}`,
+    `- 状态：${session.status === "completed" ? "已结束并生成报告" : `第 ${session.current_round}/${session.max_rounds} 轮`}`,
+    "",
+  ];
+  for (const m of session.messages) {
+    if (m.role === "interviewer") {
+      lines.push(`## 第 ${m.round} 轮提问${m.question_type ? `（${m.question_type}）` : ""}`);
+      lines.push("");
+      lines.push(m.content);
+      lines.push("");
+    } else {
+      lines.push("### 我的回答");
+      lines.push("");
+      lines.push(m.content);
+      lines.push("");
+      if (m.evaluation) {
+        const ev = m.evaluation;
+        lines.push(
+          `> 评分：综合 **${ev.overall}**（技术深度 ${ev.tech_depth} / 表达结构 ${ev.structure} / 证据匹配 ${ev.evidence_match}）`
+        );
+        if (ev.strengths.length > 0) lines.push(`- 亮点：${ev.strengths.join("；")}`);
+        if (ev.gaps.length > 0) lines.push(`- 可补强漏洞：${ev.gaps.join("；")}`);
+        if (ev.improved_answer) {
+          lines.push("");
+          lines.push("**参考示范答法：**");
+          lines.push(ev.improved_answer);
+        }
+        lines.push("");
+      }
+    }
+  }
+  if (session.report) {
+    const r = session.report;
+    lines.push("## 综合面试复盘报告");
+    lines.push("");
+    lines.push(`- 综合得分：**${r.overall_score} 分**`);
+    lines.push(`- 平均技术深度：${r.avg_tech_depth} · 平均表达结构：${r.avg_structure} · 平均证据匹配：${r.avg_evidence_match}`);
+    lines.push(`- 结论：${r.verdict}`);
+    if (r.top_strengths.length > 0) lines.push(`- 核心优势：${r.top_strengths.join("；")}`);
+    if (r.priority_fixes.length > 0) lines.push(`- 优先补齐项：${r.priority_fixes.join("；")}`);
+    if (r.recommended_drills.length > 0) lines.push(`- 建议加练方向：${r.recommended_drills.join("；")}`);
+  }
+  return lines.join("\n");
+}
 
 export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const activeVersion = useResumeStore((s) => s.activeVersion);
@@ -40,6 +92,8 @@ export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose 
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
   const [openImprovedIds, setOpenImprovedIds] = useState<Record<string, boolean>>({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedMd, setCopiedMd] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -129,11 +183,35 @@ export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose 
   const handleDeleteSession = async (id: string) => {
     try {
       await api.deleteMockInterview(id);
+      setConfirmDeleteId(null);
       setSessions((prev) => prev.filter((x) => x.id !== id));
       if (activeSession?.id === id) setActiveSession(null);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "删除失败");
     }
+  };
+
+  const handleCopyMarkdown = async (session: MockInterviewSession) => {
+    const md = buildInterviewMarkdown(session);
+    try {
+      await navigator.clipboard.writeText(md);
+    } catch {
+      // ignore
+    }
+    setCopiedMd(true);
+    window.setTimeout(() => setCopiedMd(false), 1800);
+  };
+
+  const handleExportMarkdown = (session: MockInterviewSession) => {
+    const md = buildInterviewMarkdown(session);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const name = `${session.company || "模拟面试"}-${session.target_role}-复盘.md`.replace(/[\\/:*?"<>|]+/g, "_");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const scoreTone = (s: number) =>
@@ -162,13 +240,32 @@ export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose 
               基于当前简历：{activeVersion.title}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="切换模拟面试场次"
+              value={activeSession?.id || ""}
+              onChange={(e) => {
+                const picked = sessions.find((s) => s.id === e.target.value) || null;
+                setActiveSession(picked);
+              }}
+              className="max-w-[150px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-700 md:hidden"
+            >
+              <option value="">+ 新建面试</option>
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.company ? `${s.company}·` : ""}
+                  {s.target_role}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -228,14 +325,33 @@ export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose 
                           )}
                         </div>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSession(s.id)}
-                        className="ml-1 rounded p-1 text-slate-400 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
-                        title="删除记录"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      {confirmDeleteId === s.id ? (
+                        <span className="ml-1 inline-flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSession(s.id)}
+                            className="rounded bg-rose-600 px-1 py-0.5 text-[9.5px] text-white"
+                          >
+                            删
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[9.5px] text-slate-500"
+                          >
+                            取消
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(s.id)}
+                          className="ml-1 rounded p-1 text-slate-400 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                          title="删除记录"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
                   );
                 })
@@ -385,26 +501,49 @@ export const MockInterviewModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     </span>
                   </div>
 
-                  {activeSession.status === "in_progress" ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      data-testid="finish-mock-interview-btn"
-                      onClick={() => void handleFinishEarly()}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      <Flag className="h-3 w-3 text-amber-600" />
-                      提前结束并生成报告
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setActiveSession(null)}
-                      className="shrink-0 rounded-lg border border-[#0f6eb4]/40 bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-[#0f6eb4] hover:bg-sky-100"
-                    >
-                      再练一轮
-                    </button>
-                  )}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {activeSession.messages.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMarkdown(activeSession)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                        >
+                          {copiedMd ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                          {copiedMd ? "已复制" : "复制复盘"}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="mock-export-md-btn"
+                          onClick={() => handleExportMarkdown(activeSession)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3 w-3 text-[#0f6eb4]" />
+                          导出复盘 (.md)
+                        </button>
+                      </>
+                    )}
+                    {activeSession.status === "in_progress" ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid="finish-mock-interview-btn"
+                        onClick={() => void handleFinishEarly()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <Flag className="h-3 w-3 text-amber-600" />
+                        提前结束并生成报告
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveSession(null)}
+                        className="shrink-0 rounded-lg border border-[#0f6eb4]/40 bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-[#0f6eb4] hover:bg-sky-100"
+                      >
+                        再练一轮
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* 对话时间线 */}

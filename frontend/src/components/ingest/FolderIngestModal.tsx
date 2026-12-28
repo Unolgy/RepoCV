@@ -3,12 +3,15 @@ import {
   AlertCircle,
   CheckCircle2,
   FolderOpen,
+  FolderPlus,
   Image as ImageIcon,
   Loader2,
+  Trash2,
   Upload,
   UserCheck,
   X,
 } from "lucide-react";
+import { withAccessTokenUrl } from "../../api/auth";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
@@ -45,8 +48,10 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
   const [events, setEvents] = useState<ScanJobEvent[]>([]);
   const [summary, setSummary] = useState<ScanJobEvent | null>(null);
   const [assets, setAssets] = useState<IngestedAsset[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dirInputRef = useRef<HTMLInputElement | null>(null);
   const unsubRef = useRef<(() => void) | null>(null);
 
   const projectFacts = facts.filter((f) => f.fact_type === "project");
@@ -133,6 +138,17 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
     setAssets((prev) => prev.map((a) => (a.id === assetId ? updated : a)));
   };
 
+  const handleDeleteAsset = async (assetId: string) => {
+    try {
+      await api.deleteAsset(assetId);
+      setAssets((prev) => prev.filter((a) => a.id !== assetId));
+      setConfirmDeleteId(null);
+      await loadVault();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "删除资产失败");
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[1px]"
@@ -179,7 +195,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
 
           {/* 入口模式切换 */}
           <div className="flex items-center justify-between">
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setMode("upload")}
@@ -202,6 +218,30 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
               >
                 扫描本地文件夹
               </button>
+              {mode === "upload" && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="folder-pick-dir-btn"
+                    onClick={() => dirInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    选择整个文件夹
+                  </button>
+                  <input
+                    ref={dirInputRef}
+                    type="file"
+                    multiple
+                    {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) void handleUploadFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </>
+              )}
             </div>
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
               <input
@@ -339,7 +379,7 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                     >
                       {isImg ? (
                         <img
-                          src={asset.cropped_url || asset.preview_url}
+                          src={withAccessTokenUrl(asset.cropped_url || asset.preview_url)}
                           alt={asset.file_name}
                           className="h-16 w-14 shrink-0 rounded-md border border-slate-200 object-cover bg-slate-50"
                         />
@@ -384,6 +424,35 @@ export const FolderIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </option>
                               ))}
                             </select>
+                          )}
+                          {confirmDeleteId === asset.id ? (
+                            <span className="ml-auto inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                data-testid={`confirm-delete-asset-${asset.id}`}
+                                onClick={() => void handleDeleteAsset(asset.id)}
+                                className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-700"
+                              >
+                                确认删除
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-600"
+                              >
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid="delete-asset-btn"
+                              onClick={() => setConfirmDeleteId(asset.id)}
+                              className="ml-auto rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="删除资产"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           )}
                         </div>
                       </div>

@@ -406,3 +406,48 @@ def test_system_restore_validation_and_isolated_roundtrip(tmp_path: Path, monkey
             conn.close()
     finally:
         fake_engine.dispose()
+
+
+def test_git_inventory_respects_allowed_scan_roots(tmp_path: Path, monkeypatch) -> None:
+    from app.api import git_ingest as git_ingest_api
+    from app.services import git_scanner
+
+    allowed_dir = tmp_path / "allowed_repos"
+    blocked_dir = tmp_path / "blocked_repos"
+    allowed_dir.mkdir()
+    blocked_dir.mkdir()
+
+    monkeypatch.setattr(
+        git_scanner,
+        "config",
+        replace(app_config, allowed_scan_roots=(allowed_dir.resolve(),)),
+    )
+
+    app = FastAPI()
+    app.include_router(git_ingest_api.router)
+    with TestClient(app) as tc:
+        r_blocked = tc.post(
+            "/api/v1/ingest/git/inventory",
+            json={"provider": "local", "target": str(blocked_dir)},
+        )
+        assert r_blocked.status_code == 403
+
+        r_allowed = tc.post(
+            "/api/v1/ingest/git/inventory",
+            json={"provider": "local", "target": str(allowed_dir)},
+        )
+        assert r_allowed.status_code != 403
+
+
+def test_pilot_scorer_exports_compatibility() -> None:
+    from app.services import pilot_scorer, pilot_service
+
+    for symbol in (
+        "_compute_dedup_key",
+        "_check_l1_filters",
+        "_tier_from_score",
+        "evaluate_job_cards_batch",
+        "analyze_job_deep",
+    ):
+        assert hasattr(pilot_scorer, symbol)
+        assert hasattr(pilot_service, symbol)

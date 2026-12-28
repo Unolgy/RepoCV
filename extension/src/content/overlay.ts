@@ -17,6 +17,8 @@ export interface OverlayCallbacks {
   onFallbackAnalyzeHr: (hrMsg: string) => void;
   onMarkReplied: (convId: string, content: string) => void;
   onSelfCheckSelectors: () => void;
+  onSaveSelectorOverrides: (rawJson: string) => void;
+  onResetSelectorOverrides: () => void;
 }
 
 const OVERLAY_CSS = `
@@ -98,6 +100,7 @@ export class BossOverlay {
   private currentOpener: OpenerPayload | null = null;
   private currentChat: IncomingReplyPayload | null = null;
   private selfCheckLines: string[] = [];
+  private selectorOverridesText = "";
   private logs: string[] = [];
 
   constructor(cb: OverlayCallbacks) {
@@ -156,6 +159,11 @@ export class BossOverlay {
 
   setSelfCheckResults(lines: string[]) {
     this.selfCheckLines = lines;
+    this.render();
+  }
+
+  setSelectorOverridesDraft(rawJson: string) {
+    this.selectorOverridesText = rawJson;
     this.render();
   }
 
@@ -278,6 +286,14 @@ export class BossOverlay {
           <div class="logs">${this.selfCheckLines.length ? this.selfCheckLines.map((l) => `<div>${esc(l)}</div>`).join("") : "<div>如遇抓不到岗位或输入框，点此自检当前页面匹配情况。</div>"}</div>
         </div>
         <div class="card">
+          <div style="font-weight:600;margin-bottom:4px;font-size:11.5px;">选择器热覆写 (JSON)</div>
+          <textarea id="selector-overrides" placeholder='{"jobCard":[".new-card"],"chatInput":["#new-input"]}'>${esc(this.selectorOverridesText)}</textarea>
+          <div class="row">
+            <button class="btn pri" id="save-overrides-btn">保存并重检</button>
+            <button class="btn" id="reset-overrides-btn">恢复默认</button>
+          </div>
+        </div>
+        <div class="card">
           <div style="font-weight:600;margin-bottom:4px;">兜底：粘贴岗位 JD 快速评估</div>
           <textarea id="fb-jd" placeholder="如 Boss 页面改版，直接把 JD 粘贴到这里评估并生成开场白..."></textarea>
           <div class="row"><button class="btn pri" id="fb-jd-btn">评估 JD</button></div>
@@ -357,6 +373,11 @@ export class BossOverlay {
       if (val) this.cb.onFallbackAnalyzeHr(val);
     });
     this.shadow.getElementById("self-check-btn")?.addEventListener("click", this.cb.onSelfCheckSelectors);
+    this.shadow.getElementById("save-overrides-btn")?.addEventListener("click", () => {
+      const val = (this.shadow.getElementById("selector-overrides") as HTMLTextAreaElement | null)?.value.trim() || "{}";
+      this.cb.onSaveSelectorOverrides(val);
+    });
+    this.shadow.getElementById("reset-overrides-btn")?.addEventListener("click", this.cb.onResetSelectorOverrides);
   }
 }
 

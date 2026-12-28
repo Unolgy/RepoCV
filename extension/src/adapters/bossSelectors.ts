@@ -1,6 +1,6 @@
 /**
- * Boss 直聘 DOM 选择器集中配置（含多级降级链）。
- * 若站点前端改版，仅需在此文件更新对应选择器即可恢复自动抓取。
+ * Boss 直聘 DOM 选择器集中配置（含多级降级链与免重打包热覆写）。
+ * 若站点前端改版，可在浮层「兜底与自检」填写覆写 JSON，无需重新构建扩展。
  */
 export const BOSS_SELECTORS = {
   // 安全验证 / 滑块验证检测
@@ -63,3 +63,33 @@ export const BOSS_SELECTORS = {
   chatInput: ["#chat-input", ".chat-input", "[contenteditable='true']", "textarea.input-area"],
   chatSendBtn: ["button.btn-send", ".btn-send", "button[type='submit']"],
 } as const;
+
+export type BossSelectorKey = keyof typeof BOSS_SELECTORS;
+export type BossSelectorOverrides = Partial<Record<BossSelectorKey, string[]>>;
+
+let activeOverrides: BossSelectorOverrides = {};
+
+export function setBossSelectorOverrides(next: Record<string, string[]> | null | undefined): void {
+  const cleaned: BossSelectorOverrides = {};
+  if (next && typeof next === "object") {
+    for (const [key, val] of Object.entries(next)) {
+      if (!(key in BOSS_SELECTORS) || !Array.isArray(val)) continue;
+      const list = val.map((s) => (typeof s === "string" ? s.trim() : "")).filter(Boolean);
+      if (list.length > 0) {
+        cleaned[key as BossSelectorKey] = list;
+      }
+    }
+  }
+  activeOverrides = cleaned;
+}
+
+export function getBossSelectorOverrides(): BossSelectorOverrides {
+  return { ...activeOverrides };
+}
+
+export function getBossSelectors(key: BossSelectorKey): readonly string[] {
+  const defaults = BOSS_SELECTORS[key];
+  const custom = activeOverrides[key];
+  if (!custom || custom.length === 0) return defaults;
+  return Array.from(new Set([...custom, ...defaults]));
+}

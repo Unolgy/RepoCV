@@ -5,7 +5,9 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   GitBranch,
+  KanbanSquare,
   Loader2,
   MessageSquareText,
   Sparkles,
@@ -21,6 +23,24 @@ import type {
   JdMatchReport,
 } from "../../types/career";
 
+export function buildInterviewPrepMarkdown(res: InterviewPrepResponse): string {
+  const lines: string[] = ["# 面试深挖防坑题库", ""];
+  for (const grp of res.groups) {
+    lines.push(`## ${grp.project_title}`);
+    if (grp.repo_source_ref) {
+      lines.push(`> 项目来源：${grp.repo_source_ref}`);
+    }
+    lines.push("");
+    grp.questions.forEach((q, idx) => {
+      lines.push(`### ${idx + 1}. [${q.category}] ${q.question}`);
+      lines.push(`- **考察点**：${q.why_asked}`);
+      lines.push(`- **应答思路**：${q.answer_framework}`);
+      lines.push("");
+    });
+  }
+  return lines.join("\n");
+}
+
 type TabId = "jd" | "opener" | "interview";
 
 export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -31,6 +51,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
 
   const [tab, setTab] = useState<TabId>("jd");
   const [jdText, setJdText] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [targetRole, setTargetRole] = useState(activeVersion?.target_role || "");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
@@ -43,7 +64,7 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
   const [companyStyle, setCompanyStyle] = useState<"bigtech" | "startup">("bigtech");
   const [channel, setChannel] = useState<"boss" | "wechat">("boss");
   const [openerRes, setOpenerRes] = useState<HrOpenerResponse | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<"" | "opener" | "backup" | "missing" | "interview">("");
 
   // 面试追问题库
   const [interviewRes, setInterviewRes] = useState<InterviewPrepResponse | null>(null);
@@ -118,10 +139,46 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
     }
   };
 
-  const handleCopyOpener = async (text: string) => {
-    await navigator.clipboard?.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const copyText = async (key: "opener" | "backup" | "missing" | "interview", text: string) => {
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // ignore
+    }
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((cur) => (cur === key ? "" : cur)), 1800);
+  };
+
+  const handleSaveToTracker = async () => {
+    if (!activeVersion) return;
+    setBusy(true);
+    setErrMsg("");
+    try {
+      await api.createApplication({
+        company: companyName.trim() || "目标公司",
+        role: targetRole.trim() || activeVersion.target_role || "目标岗位",
+        jd_text: jdText.trim(),
+        resume_id: activeVersion.id,
+        status: "wishlist",
+      });
+      flashTip("已保存到「投递追踪看板」（待投递）");
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "保存到投递看板失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportInterviewMd = () => {
+    if (!interviewRes) return;
+    const md = buildInterviewPrepMarkdown(interviewRes);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeVersion.title || "简历"}-面试追问题库.md`.replace(/[\\/:*?"<>|]+/g, "_");
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleGenInterview = async () => {
@@ -250,23 +307,41 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   placeholder="粘贴目标岗位的职责与任职要求，分析匹配度、缺失关键词与优先展示的项目..."
                   className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed outline-none focus:border-[#0f6eb4]"
                 />
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleTailor(1)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    生成 1 页定制版
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleTailor(2)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    生成 2 页完整版
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <input
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="目标公司（可选，用于存入投递看板）"
+                    className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-[#0f6eb4] sm:max-w-[240px]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="career-save-to-tracker"
+                      disabled={busy || jdText.trim().length < 5}
+                      onClick={() => void handleSaveToTracker()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100 disabled:opacity-40"
+                    >
+                      <KanbanSquare className="h-3.5 w-3.5" />
+                      保存到投递看板
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleTailor(1)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      生成 1 页定制版
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleTailor(2)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      生成 2 页完整版
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -328,8 +403,24 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     </div>
 
                     <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                      <div className="mb-2 text-xs font-semibold text-slate-800">
-                        缺失关键词（{matchReport.missing_keywords.length}）
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-slate-800">
+                          缺失关键词（{matchReport.missing_keywords.length}）
+                        </div>
+                        {matchReport.missing_keywords.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void copyText("missing", matchReport.missing_keywords.join("、"))}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[10.5px] text-slate-600 hover:bg-slate-50"
+                          >
+                            {copiedKey === "missing" ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedKey === "missing" ? "已复制" : "复制"}
+                          </button>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {matchReport.missing_keywords.map((kw) => (
@@ -463,11 +554,11 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleCopyOpener(openerRes.opener_text)}
+                        onClick={() => void copyText("opener", openerRes.opener_text)}
                         className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
                       >
-                        {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        {copied ? "已复制" : "一键复制"}
+                        {copiedKey === "opener" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        {copiedKey === "opener" ? "已复制" : "一键复制"}
                       </button>
                     </div>
                     <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-800">
@@ -476,7 +567,18 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   </div>
 
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div className="mb-1.5 text-xs font-semibold text-slate-700">备选简明自我介绍</div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-700">备选简明自我介绍</span>
+                      <button
+                        type="button"
+                        data-testid="career-copy-backup-intro"
+                        onClick={() => void copyText("backup", openerRes.self_intro_backup)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedKey === "backup" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        {copiedKey === "backup" ? "已复制" : "一键复制"}
+                      </button>
+                    </div>
                     <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-600">
                       {openerRes.self_intro_backup}
                     </p>
@@ -489,19 +591,42 @@ export const CareerToolboxModal: React.FC<{ onClose: () => void }> = ({ onClose 
           {/* 标签 3：面试深挖题库 */}
           {tab === "interview" && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
                 <p className="text-xs text-slate-600">
                   根据当前简历中的项目经历，为每个核心项目生成 3 道常见面试追问题及回答思路。
                 </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleGenInterview()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
-                >
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  生成面试题
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {interviewRes && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void copyText("interview", buildInterviewPrepMarkdown(interviewRes))}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedKey === "interview" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedKey === "interview" ? "已复制" : "复制全部题库"}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="career-export-interview-md"
+                        onClick={handleExportInterviewMd}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        <Download className="h-3.5 w-3.5 text-[#0f6eb4]" />
+                        导出题库 (.md)
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenInterview()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0f6eb4] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-50"
+                  >
+                    {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    生成面试题
+                  </button>
+                </div>
               </div>
 
               {interviewRes?.groups.map((grp, gIdx) => (

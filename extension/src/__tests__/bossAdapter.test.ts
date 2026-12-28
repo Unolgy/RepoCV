@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { bossAdapter, extractJobIdFromUrl } from "../adapters/bossAdapter";
+import { setBossSelectorOverrides } from "../adapters/bossSelectors";
 
 describe("bossAdapter", () => {
   it("detects page modes accurately", () => {
@@ -121,6 +122,38 @@ describe("bossAdapter", () => {
     );
     expect(detailCheck.pageMode).toBe("job_detail");
     expect(detailCheck.items.every((item) => item.ok)).toBe(true);
+  });
+
+  it("applies and resets hot selector overrides without rebuild", () => {
+    document.body.innerHTML = `
+      <ul>
+        <li class="custom-boss-card">
+          <span class="custom-title">热覆写测试岗位</span>
+          <span class="boss-name">新星科技</span>
+        </li>
+      </ul>
+    `;
+    try {
+      expect(bossAdapter.extractJobCards(document).length).toBe(0);
+      setBossSelectorOverrides({
+        jobCard: [".custom-boss-card"],
+        cardTitle: [".custom-title"],
+      });
+      const cards = bossAdapter.extractJobCards(document);
+      expect(cards.length).toBe(1);
+      expect(cards[0].card.title).toBe("热覆写测试岗位");
+
+      const check = bossAdapter.runSelectorSelfCheck(
+        document,
+        "https://www.zhipin.com/web/geek/job"
+      );
+      const cardItem = check.items.find((it) => it.key === "jobCard");
+      expect(cardItem?.ok).toBe(true);
+      expect(cardItem?.matchedCount).toBe(1);
+    } finally {
+      setBossSelectorOverrides({});
+    }
+    expect(bossAdapter.extractJobCards(document).length).toBe(0);
   });
 
   it("validates built dist/manifest.json assets exist", () => {

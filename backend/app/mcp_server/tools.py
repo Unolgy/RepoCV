@@ -10,12 +10,13 @@ from typing import Any
 from sqlalchemy import or_
 
 from app.config import config
-from app.db.models import FactConflict, FactItem, GitRepository, IngestedAsset, ResumeVersion
+from app.db.models import FactConflict, FactItem, GitRepository, IngestedAsset, JobApplication, ResumeVersion
 from app.db.seed import seed_if_empty
 from app.db.session import SessionLocal, init_db
 from app.schemas.career import TailorResumeRequest
 from app.schemas.resume import ResumeDocument, StyleConfig
 from app.services.anti_slop_guard import lint_document
+from app.services.ats_scorer import score_jd_match
 from app.services.career_service import tailor_resume_for_jd as _tailor_service
 from app.services.fact_merger import build_conflict_read
 from app.services.folder_ingestor import collect_files_from_path, execute_folder_scan_batch
@@ -298,3 +299,155 @@ def get_resumes_resource() -> str:
 def get_templates_resource() -> str:
     """MCP Resource: repocv://templates。"""
     return json.dumps([t.model_dump() for t in load_template_manifest()], ensure_ascii=False, indent=2)
+
+
+def _build_application_stats(rows: list[JobApplication]) -> dict[str, Any]:
+    by_status: dict[str, int] = {}
+    scores: list[int] = []
+    for r in rows:
+        by_status[r.status] = by_status.get(r.status, 0) + 1
+        if r.match_score is not None:
+            scores.append(int(r.match_score))
+    total = len(rows)
+    interview_count = (
+        by_status.get("interview_1", 0)
+        + by_status.get("interview_2", 0)
+        + by_status.get("hr", 0)
+        + by_status.get("offer", 0)
+    )
+    offer_count = by_status.get("offer", 0)
+    interview_rate = round((interview_count / total) * 100, 1) if total > 0 else 0.0
+    avg_match_score = round(sum(scores) / len(scores), 1) if scores else None
+    return {
+        "total": total,
+        "by_status": by_status,
+        "interview_count": interview_count,
+        "offer_count": offer_count,
+        "interview_rate": interview_rate,
+        "avg_match_score": avg_match_score,
+    }
+
+
+def list_job_applications_tool(
+    status: str = "all",
+    keyword: str = "",
+) -> dict[str, Any]:
+    """列出投递追踪看板记录与漏斗统计。"""
+    _ensure_ready()
+    with SessionLocal() as db:
+        all_rows = db.query(JobApplication).order_by(JobApplication.updated_at.desc()).all()
+        stats = _build_application_stats(all_rows)
+        rows = all_rows
+        if status and status != "all":
+            if status == "interviewing":
+                rows = [r for r in rows if r.status in ("interview_1", "interview_2", "hr")]
+            else:
+                rows = [r for r in rows if r.status == status]
+        if keyword.strip():
+            kw = keyword.strip().lower()
+            rows = [
+                r
+                for r in rows
+                if kw in r.company.lower()
+                or kw in r.role.lower()
+                or kw in (r.city or "").lower()
+                or kw in (r.notes or "").lower()
+            ]
+        return {
+            "ok": True,
+            "count": len(rows),
+            "stats": stats,
+            "items": [
+                {
+                    "id": r.id,
+                    "company": r.company,
+                    "role": r.role,
+                    "city": r.city,
+                    "salary_range": r.salary_range,
+                    "status": r.status,
+                    "match_score": r.match_score,
+                    "resume_id": r.resume_id,
+                    "resume_title_snapshot": r.resume_title_snapshot,
+                    "next_interview_at": r.next_interview_at,
+                    "job_url": r.job_url,
+                    "notes": r.notes,
+                }
+                for r in rows
+            ],
+        }
+
+
+def record_job_application_tool(
+    company: str,
+    role: str,
+    status: str = "applied",
+    city: str = "",
+    salary_range: str = "",
+    job_url: str = "",
+    jd_text: str = "",
+    resume_id: str = "",
+    notes: str = "",
+) -> dict[str, Any]:
+    """新增一条投递记录到追踪看板（若提供 JD 与简历 ID 则自动计算匹配分）。"""
+    _ensure_ready()
+    valid_statuses = {
+        "wishlist",
+        "applied",
+        "oa",
+        "interview_1",
+        "interview_2",
+        "hr",
+        "offer",
+        "rejected",
+    }
+    clean_status = status if status in valid_statuses else "applied"
+    if not company.strip() or not role.strip():
+        return {"ok": False, "error": "company 与 role 不能为空"}
+
+    with SessionLocal() as db:
+        resume_row = db.get(ResumeVersion, resume_id) if resume_id.strip() else None
+        match_score: int | None = None
+        resume_title = ""
+        if resume_row:
+            resume_title = resume_row.title
+            if jd_text.strip():
+                rep = score_jd_match(db, resume_row, jd_text, role, persist=False)
+                match_score = int(rep.overall_score)
+
+        app_row = JobApplication(
+            id=f"app_{uuid.uuid4().hex[:10]}",
+            company=company.strip()[:160],
+            role=role.strip()[:160],
+            city=city.strip()[:80],
+            salary_range=salary_range.strip()[:80],
+            job_url=job_url.strip(),
+            jd_text=jd_text.strip(),
+            resume_id=resume_row.id if resume_row else None,
+            resume_title_snapshot=resume_title,
+            status=clean_status,
+            match_score=match_score,
+            notes=notes.strip(),
+        )
+        db.add(app_row)
+        db.commit()
+        db.refresh(app_row)
+        return {
+            "ok": True,
+            "application": {
+                "id": app_row.id,
+                "company": app_row.company,
+                "role": app_row.role,
+                "status": app_row.status,
+                "match_score": app_row.match_score,
+                "resume_id": app_row.resume_id,
+                "resume_title_snapshot": app_row.resume_title_snapshot,
+            },
+        }
+
+
+def get_applications_summary_resource() -> str:
+    """MCP Resource: repocv://applications/summary。"""
+    _ensure_ready()
+    with SessionLocal() as db:
+        rows = db.query(JobApplication).all()
+        return json.dumps(_build_application_stats(rows), ensure_ascii=False, indent=2)

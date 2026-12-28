@@ -1,4 +1,4 @@
-"""repocv-mcp FastMCP 标准服务端定义（6 个 Tools + 3 个 Resources）。"""
+"""repocv-mcp FastMCP 标准服务端定义（8 个 Tools + 4 个 Resources）。"""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ from mcp.server.fastmcp import FastMCP
 
 from app.mcp_server.tools import (
     export_resume_pdf_tool,
+    get_applications_summary_resource,
     get_facts_summary_resource,
     get_resumes_resource,
     get_templates_resource,
     ingest_local_folder_tool,
     lint_resume_quality_tool,
+    list_job_applications_tool,
     query_fact_vault_tool,
+    record_job_application_tool,
     scan_git_repos_tool,
     tailor_resume_for_jd_tool,
 )
@@ -109,6 +112,41 @@ def lint_resume_quality(resume_id: str) -> dict[str, Any]:
     return lint_resume_quality_tool(resume_id=resume_id)
 
 
+@mcp.tool()
+def list_job_applications(
+    status: str = "all",
+    keyword: str = "",
+) -> dict[str, Any]:
+    """查询投递追踪看板记录与漏斗统计。"""
+    return list_job_applications_tool(status=status, keyword=keyword)
+
+
+@mcp.tool()
+def record_job_application(
+    company: str,
+    role: str,
+    status: str = "applied",
+    city: str = "",
+    salary_range: str = "",
+    job_url: str = "",
+    jd_text: str = "",
+    resume_id: str = "",
+    notes: str = "",
+) -> dict[str, Any]:
+    """记录新投递到追踪看板（若提供 JD 与简历 ID 则自动计算匹配分）。"""
+    return record_job_application_tool(
+        company=company,
+        role=role,
+        status=status,
+        city=city,
+        salary_range=salary_range,
+        job_url=job_url,
+        jd_text=jd_text,
+        resume_id=resume_id,
+        notes=notes,
+    )
+
+
 @mcp.resource("repocv://facts/summary")
 def resource_facts_summary() -> str:
     """个人事实档案库汇总统计。"""
@@ -123,5 +161,11 @@ def resource_resumes() -> str:
 
 @mcp.resource("repocv://templates")
 def resource_templates() -> str:
-    """内置 5 套中文 A4 模板元信息。"""
+    """内置 10 套中文 A4 模板元信息。"""
     return get_templates_resource()
+
+
+@mcp.resource("repocv://applications/summary")
+def resource_applications_summary() -> str:
+    """投递追踪看板汇总统计。"""
+    return get_applications_summary_resource()

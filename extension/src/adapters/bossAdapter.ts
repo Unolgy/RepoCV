@@ -1,5 +1,5 @@
 import type { RawBossJobCard } from "../shared/messages";
-import { BOSS_SELECTORS } from "./bossSelectors";
+import { getBossSelectors } from "./bossSelectors";
 import type {
   ActiveChatSnapshot,
   JobCardRef,
@@ -64,19 +64,19 @@ export const bossAdapter: PlatformAdapter = {
 
   detectSecurityGate(doc: Document, url: string): { blocked: boolean; reason: string } {
     const lowUrl = (url || "").toLowerCase();
-    for (const hint of BOSS_SELECTORS.securityUrlHints) {
+    for (const hint of getBossSelectors("securityUrlHints")) {
       if (lowUrl.includes(hint)) {
         return { blocked: true, reason: `检测到安全验证页面（${hint}）` };
       }
     }
-    for (const sel of BOSS_SELECTORS.securityGate) {
+    for (const sel of getBossSelectors("securityGate")) {
       const el = doc.querySelector<HTMLElement>(sel);
       if (el) {
         return { blocked: true, reason: "检测到滑块或人机验证弹窗" };
       }
     }
     const bodyText = (doc.body?.innerText || doc.body?.textContent || "").slice(0, 1200);
-    for (const phrase of BOSS_SELECTORS.securityTextHints) {
+    for (const phrase of getBossSelectors("securityTextHints")) {
       if (bodyText.includes(phrase)) {
         return { blocked: true, reason: `页面提示：${phrase}` };
       }
@@ -85,15 +85,15 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   extractJobCards(doc: Document): JobCardRef[] {
-    const els = queryAllFirst(doc, BOSS_SELECTORS.jobCard);
+    const els = queryAllFirst(doc, getBossSelectors("jobCard"));
     const refs: JobCardRef[] = [];
     for (const el of els) {
-      const title = cleanText(queryFirst(el, BOSS_SELECTORS.cardTitle));
+      const title = cleanText(queryFirst(el, getBossSelectors("cardTitle")));
       if (!title) continue;
-      const salary_raw = cleanText(queryFirst(el, BOSS_SELECTORS.cardSalary));
-      const company = cleanText(queryFirst(el, BOSS_SELECTORS.cardCompany));
-      const city = cleanText(queryFirst(el, BOSS_SELECTORS.cardCity));
-      const linkEl = queryFirst(el, BOSS_SELECTORS.cardLink) as HTMLAnchorElement | null;
+      const salary_raw = cleanText(queryFirst(el, getBossSelectors("cardSalary")));
+      const company = cleanText(queryFirst(el, getBossSelectors("cardCompany")));
+      const city = cleanText(queryFirst(el, getBossSelectors("cardCity")));
+      const linkEl = queryFirst(el, getBossSelectors("cardLink")) as HTMLAnchorElement | null;
       const href = linkEl?.getAttribute("href") || "";
       const job_url = href.startsWith("http")
         ? href
@@ -105,10 +105,10 @@ export const bossAdapter: PlatformAdapter = {
         el.getAttribute("data-job-id") ||
         extractJobIdFromUrl(job_url) ||
         "";
-      const tagEls = queryAllFirst(el, BOSS_SELECTORS.cardTags);
+      const tagEls = queryAllFirst(el, getBossSelectors("cardTags"));
       const tags = tagEls.map((t) => cleanText(t)).filter(Boolean).slice(0, 10);
-      const hr_active_text = cleanText(queryFirst(el, BOSS_SELECTORS.cardHrActive));
-      const hrRaw = cleanText(queryFirst(el, BOSS_SELECTORS.cardHrName));
+      const hr_active_text = cleanText(queryFirst(el, getBossSelectors("cardHrActive")));
+      const hrRaw = cleanText(queryFirst(el, getBossSelectors("cardHrName")));
 
       refs.push({
         element: el,
@@ -131,28 +131,28 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   extractJobDetail(doc: Document, url: string): RawBossJobCard | null {
-    const container = queryFirst(doc, BOSS_SELECTORS.detailContainer) || doc.body;
+    const container = queryFirst(doc, getBossSelectors("detailContainer")) || doc.body;
     if (!container) return null;
-    const title = cleanText(queryFirst(container, BOSS_SELECTORS.detailTitle)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailTitle));
-    const jd_text = cleanText(queryFirst(container, BOSS_SELECTORS.detailJd)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailJd));
+    const title = cleanText(queryFirst(container, getBossSelectors("detailTitle"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailTitle")));
+    const jd_text = cleanText(queryFirst(container, getBossSelectors("detailJd"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailJd")));
     if (!title && !jd_text) return null;
 
-    const salary_raw = cleanText(queryFirst(container, BOSS_SELECTORS.detailSalary)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailSalary));
-    const companyRaw = cleanText(queryFirst(container, BOSS_SELECTORS.detailCompany)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailCompany));
+    const salary_raw = cleanText(queryFirst(container, getBossSelectors("detailSalary"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailSalary")));
+    const companyRaw = cleanText(queryFirst(container, getBossSelectors("detailCompany"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailCompany")));
     const company_intro = (
-      cleanText(queryFirst(container, BOSS_SELECTORS.detailCompanyIntro)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailCompanyIntro))
+      cleanText(queryFirst(container, getBossSelectors("detailCompanyIntro"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailCompanyIntro")))
     ).slice(0, 600);
-    const city = cleanText(queryFirst(container, BOSS_SELECTORS.detailCity)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailCity));
-    const hrRaw = cleanText(queryFirst(container, BOSS_SELECTORS.detailHrName)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailHrName));
-    const hr_active_text = cleanText(queryFirst(container, BOSS_SELECTORS.detailHrActive)) ||
-      cleanText(queryFirst(doc, BOSS_SELECTORS.detailHrActive));
+    const city = cleanText(queryFirst(container, getBossSelectors("detailCity"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailCity")));
+    const hrRaw = cleanText(queryFirst(container, getBossSelectors("detailHrName"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailHrName")));
+    const hr_active_text = cleanText(queryFirst(container, getBossSelectors("detailHrActive"))) ||
+      cleanText(queryFirst(doc, getBossSelectors("detailHrActive")));
 
     const hrParts = hrRaw.split(/[·\s]+/).filter(Boolean);
     return {
@@ -172,22 +172,22 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   extractActiveChat(doc: Document): ActiveChatSnapshot | null {
-    const conv = queryFirst(doc, BOSS_SELECTORS.chatConversation);
+    const conv = queryFirst(doc, getBossSelectors("chatConversation"));
     if (!conv) return null;
 
-    const hrRaw = cleanText(queryFirst(doc, BOSS_SELECTORS.chatHeaderName));
-    const compRaw = cleanText(queryFirst(doc, BOSS_SELECTORS.chatHeaderCompany));
-    const job_title = cleanText(queryFirst(doc, BOSS_SELECTORS.chatHeaderJob));
-    const items = queryAllFirst(conv, BOSS_SELECTORS.chatMessageItem);
+    const hrRaw = cleanText(queryFirst(doc, getBossSelectors("chatHeaderName")));
+    const compRaw = cleanText(queryFirst(doc, getBossSelectors("chatHeaderCompany")));
+    const job_title = cleanText(queryFirst(doc, getBossSelectors("chatHeaderJob")));
+    const items = queryAllFirst(conv, getBossSelectors("chatMessageItem"));
 
     let latestHrText = "";
     for (let i = items.length - 1; i >= 0; i -= 1) {
       const it = items[i];
-      const isSelf = BOSS_SELECTORS.chatSelfMarker.some((s) => it.matches(s) || Boolean(it.querySelector(s)));
+      const isSelf = getBossSelectors("chatSelfMarker").some((s) => it.matches(s) || Boolean(it.querySelector(s)));
       if (isSelf) continue;
-      const isFriend = BOSS_SELECTORS.chatFriendMarker.some((s) => it.matches(s) || Boolean(it.querySelector(s)));
+      const isFriend = getBossSelectors("chatFriendMarker").some((s) => it.matches(s) || Boolean(it.querySelector(s)));
       if (!isFriend && items.length > 0 && it.className.includes("myself")) continue;
-      const txt = cleanText(queryFirst(it, BOSS_SELECTORS.chatMessageText)) || cleanText(it);
+      const txt = cleanText(queryFirst(it, getBossSelectors("chatMessageText"))) || cleanText(it);
       if (txt) {
         latestHrText = txt;
         break;
@@ -213,10 +213,10 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   extractUnreadChatItems(doc: Document): UnreadChatItem[] {
-    const rows = queryAllFirst(doc, BOSS_SELECTORS.chatListItem);
+    const rows = queryAllFirst(doc, getBossSelectors("chatListItem"));
     const out: UnreadChatItem[] = [];
     for (const el of rows) {
-      const badge = queryFirst(el, BOSS_SELECTORS.chatUnreadBadge);
+      const badge = queryFirst(el, getBossSelectors("chatUnreadBadge"));
       const rawNum = cleanText(badge);
       const num = rawNum ? parseInt(rawNum, 10) : 0;
       if (num > 0 || (badge && rawNum === "")) {
@@ -231,7 +231,7 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   fillChatInput(doc: Document, text: string): boolean {
-    const input = queryFirst(doc, BOSS_SELECTORS.chatInput);
+    const input = queryFirst(doc, getBossSelectors("chatInput"));
     if (!input) return false;
     input.focus();
     if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
@@ -255,7 +255,7 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   clickSendButton(doc: Document): boolean {
-    const btn = queryFirst(doc, BOSS_SELECTORS.chatSendBtn);
+    const btn = queryFirst(doc, getBossSelectors("chatSendBtn"));
     if (!btn) return false;
     if (btn.classList.contains("disabled") || (btn as HTMLButtonElement).disabled) {
       return false;
@@ -265,7 +265,7 @@ export const bossAdapter: PlatformAdapter = {
   },
 
   clickStartChatButton(doc: Document): boolean {
-    const btn = queryFirst(doc, BOSS_SELECTORS.startChatBtn);
+    const btn = queryFirst(doc, getBossSelectors("startChatBtn"));
     if (!btn) return false;
     const txt = cleanText(btn);
     if (txt.includes("继续沟通") || txt.includes("立即沟通") || txt.includes("沟通")) {
@@ -293,26 +293,26 @@ export const bossAdapter: PlatformAdapter = {
     const specs: Array<[string, string, readonly string[]]> =
       pageMode === "chat"
         ? [
-            ["chatConversation", "聊天会话容器", BOSS_SELECTORS.chatConversation],
-            ["chatHeaderName", "对方姓名", BOSS_SELECTORS.chatHeaderName],
-            ["chatMessageItem", "消息气泡列表", BOSS_SELECTORS.chatMessageItem],
-            ["chatInput", "聊天输入框", BOSS_SELECTORS.chatInput],
-            ["chatSendBtn", "发送按钮", BOSS_SELECTORS.chatSendBtn],
+            ["chatConversation", "聊天会话容器", getBossSelectors("chatConversation")],
+            ["chatHeaderName", "对方姓名", getBossSelectors("chatHeaderName")],
+            ["chatMessageItem", "消息气泡列表", getBossSelectors("chatMessageItem")],
+            ["chatInput", "聊天输入框", getBossSelectors("chatInput")],
+            ["chatSendBtn", "发送按钮", getBossSelectors("chatSendBtn")],
           ]
         : pageMode === "job_detail"
         ? [
-            ["detailContainer", "详情容器", BOSS_SELECTORS.detailContainer],
-            ["detailTitle", "岗位标题", BOSS_SELECTORS.detailTitle],
-            ["detailJd", "JD 正文", BOSS_SELECTORS.detailJd],
-            ["detailCompanyIntro", "公司简介", BOSS_SELECTORS.detailCompanyIntro],
-            ["startChatBtn", "沟通按钮", BOSS_SELECTORS.startChatBtn],
+            ["detailContainer", "详情容器", getBossSelectors("detailContainer")],
+            ["detailTitle", "岗位标题", getBossSelectors("detailTitle")],
+            ["detailJd", "JD 正文", getBossSelectors("detailJd")],
+            ["detailCompanyIntro", "公司简介", getBossSelectors("detailCompanyIntro")],
+            ["startChatBtn", "沟通按钮", getBossSelectors("startChatBtn")],
           ]
         : [
-            ["jobCard", "岗位卡片", BOSS_SELECTORS.jobCard],
-            ["detailTitle", "详情标题", BOSS_SELECTORS.detailTitle],
-            ["detailJd", "JD 正文", BOSS_SELECTORS.detailJd],
-            ["detailCompanyIntro", "公司简介", BOSS_SELECTORS.detailCompanyIntro],
-            ["startChatBtn", "沟通按钮", BOSS_SELECTORS.startChatBtn],
+            ["jobCard", "岗位卡片", getBossSelectors("jobCard")],
+            ["detailTitle", "详情标题", getBossSelectors("detailTitle")],
+            ["detailJd", "JD 正文", getBossSelectors("detailJd")],
+            ["detailCompanyIntro", "公司简介", getBossSelectors("detailCompanyIntro")],
+            ["startChatBtn", "沟通按钮", getBossSelectors("startChatBtn")],
           ];
 
     return {

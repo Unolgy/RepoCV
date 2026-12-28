@@ -43,6 +43,8 @@ def inventory_git_repos(
             include_private=payload.include_private,
             use_gh_cli=payload.use_gh_cli,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
