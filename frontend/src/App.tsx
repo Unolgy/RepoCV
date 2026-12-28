@@ -105,6 +105,38 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [undo, redo, flushSave, setActiveModal]);
 
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === "hidden" &&
+        useResumeStore.getState().hasPendingSave()
+      ) {
+        void useResumeStore.getState().flushSave();
+      }
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const store = useResumeStore.getState();
+      if (!store.hasPendingSave()) return;
+      store.flushOnUnload();
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onPageHide = () => {
+      const store = useResumeStore.getState();
+      if (store.hasPendingSave()) {
+        store.flushOnUnload();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
+
   const startResize = (side: "left" | "right") => (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startX = e.clientX;

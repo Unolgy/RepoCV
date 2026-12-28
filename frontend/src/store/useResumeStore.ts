@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getAccessToken } from "../api/auth";
 import { api } from "../api/client";
 import { useVaultStore } from "./useVaultStore";
 import { buildOrderedBasicsMeta, moveMetaKey } from "../engine/basicsMeta";
@@ -145,6 +146,36 @@ const MAX_HISTORY = 60;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let lintTimer: ReturnType<typeof setTimeout> | null = null;
 
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
+
+function writeUnsavedDraft(resumeId: string, document: ResumeDocument) {
+  try {
+    window.localStorage.setItem(
+      `repocv_unsaved_draft_${resumeId}`,
+      JSON.stringify({
+        updatedAt: Date.now(),
+        savedAt: new Date().toLocaleString(),
+        document,
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function removeUnsavedDraft(resumeId: string) {
+  try {
+    window.localStorage.removeItem(`repocv_unsaved_draft_${resumeId}`);
+  } catch {
+    // ignore
+  }
+}
+
 function cloneDoc(doc: ResumeDocument): ResumeDocument {
   return JSON.parse(JSON.stringify(doc)) as ResumeDocument;
 }
@@ -203,7 +234,9 @@ export interface ResumeState {
 
   undo: () => void;
   redo: () => void;
+  hasPendingSave: () => boolean;
   flushSave: () => Promise<void>;
+  flushOnUnload: () => void;
   refreshLint: () => Promise<void>;
   restoreLocalDraft: () => void;
   discardLocalDraft: () => void;
@@ -280,9 +313,13 @@ export const useResumeStore = create<ResumeState>((set, get) => {
     },
 
     selectVersion: async (id: string) => {
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        await get().flushSave();
+      if (get().hasPendingSave()) {
+        clearSaveTimer();
+        try {
+          await get().flushSave();
+        } catch {
+          // flushSave 已写本地草稿，不阻断切换
+        }
       }
       const ver = await api.getResume(id);
       try {
@@ -300,8 +337,12 @@ export const useResumeStore = create<ResumeState>((set, get) => {
             document?: ResumeDocument;
           };
           if (parsed && parsed.document && Array.isArray(parsed.document.modules)) {
-            const ts = parsed.savedAt || (parsed.updatedAt ? new Date(parsed.updatedAt).toLocaleString() : "未知时间");
-            pendingLocalDraft = { resumeId: id, savedAt: ts, document: parsed.document };
+            if (JSON.stringify(parsed.document) === JSON.stringify(ver.document_json)) {
+              removeUnsavedDraft(id);
+            } else {
+              const ts = parsed.savedAt || (parsed.updatedAt ? new Date(parsed.updatedAt).toLocaleString() : "未知时间");
+              pendingLocalDraft = { resumeId: id, savedAt: ts, document: parsed.document };
+            }
           }
         }
       } catch {
@@ -397,6 +438,9 @@ export const useResumeStore = create<ResumeState>((set, get) => {
     },
 
     deleteVersion: async (id: string) => {
+      if (get().activeVersion?.id === id) {
+        clearSaveTimer();
+      }
       await api.deleteResume(id);
       const versions = await api.listResumes();
       set({ versions });
@@ -423,6 +467,13 @@ export const useResumeStore = create<ResumeState>((set, get) => {
 
     importFromJson: async (raw: string) => {
       const parsed = JSON.parse(raw);
+      if (get().hasPendingSave()) {
+        try {
+          await get().flushSave();
+        } catch {
+          // flushSave 已写本地草稿，不阻断导入
+        }
+      }
       const created = await api.importJson(parsed);
       const versions = await api.listResumes();
       set({
@@ -708,14 +759,22 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       scheduleLint();
     },
 
+    hasPendingSave: () => {
+      const s = get().saveStatus;
+      return Boolean(saveTimer) || s === "saving" || s === "error";
+    },
+
     flushSave: async () => {
+      clearSaveTimer();
       const { activeVersion, document } = get();
       if (!activeVersion || !document) return;
+      const targetId = activeVersion.id;
+      const targetDoc = cloneDoc(document);
       try {
-        const updated = await api.updateResume(activeVersion.id, {
-          template_id: document.style.template_id,
-          style_config_json: document.style,
-          document_json: document,
+        const updated = await api.updateResume(targetId, {
+          template_id: targetDoc.style.template_id,
+          style_config_json: targetDoc.style,
+          document_json: targetDoc,
         });
         const versions = get().versions.map((v) =>
           v.id === updated.id
@@ -728,36 +787,58 @@ export const useResumeStore = create<ResumeState>((set, get) => {
               }
             : v
         );
-        set({
-          activeVersion: updated,
-          versions,
-          saveStatus: "saved",
-          saveError: "",
-        });
-        try {
-          window.localStorage.removeItem(`repocv_unsaved_draft_${activeVersion.id}`);
-        } catch {
-          // ignore
+        if (get().activeVersion?.id === targetId) {
+          set({
+            activeVersion: updated,
+            versions,
+            saveStatus: "saved",
+            saveError: "",
+          });
+        } else {
+          set({ versions });
         }
+        removeUnsavedDraft(targetId);
         // 静默同步个人资料库中的基础信息
         void useVaultStore.getState().loadVault().catch(() => {});
       } catch (err) {
-        try {
-          window.localStorage.setItem(
-            `repocv_unsaved_draft_${activeVersion.id}`,
-            JSON.stringify({
-              updatedAt: Date.now(),
-              savedAt: new Date().toLocaleString(),
-              document,
-            })
-          );
-        } catch {
-          // ignore storage quota errors
+        writeUnsavedDraft(targetId, targetDoc);
+        if (get().activeVersion?.id === targetId) {
+          set({
+            saveStatus: "error",
+            saveError: err instanceof Error ? err.message : "自动保存失败",
+          });
         }
-        set({
-          saveStatus: "error",
-          saveError: err instanceof Error ? err.message : "自动保存失败",
-        });
+      }
+    },
+
+    flushOnUnload: () => {
+      if (!get().hasPendingSave()) return;
+      const { activeVersion, document } = get();
+      if (!activeVersion || !document) return;
+      clearSaveTimer();
+      const targetId = activeVersion.id;
+      const targetDoc = cloneDoc(document);
+      writeUnsavedDraft(targetId, targetDoc);
+      try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        const token = getAccessToken();
+        if (token) {
+          headers["X-RepoCV-Access-Token"] = token;
+        }
+        void fetch(`/api/v1/resumes/${targetId}`, {
+          method: "PUT",
+          keepalive: true,
+          headers,
+          body: JSON.stringify({
+            template_id: targetDoc.style.template_id,
+            style_config_json: targetDoc.style,
+            document_json: targetDoc,
+          }),
+        }).catch(() => {});
+      } catch {
+        // ignore unload network errors; localStorage draft already saved
       }
     },
 
