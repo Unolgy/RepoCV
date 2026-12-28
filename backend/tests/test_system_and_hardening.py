@@ -451,3 +451,30 @@ def test_pilot_scorer_exports_compatibility() -> None:
     ):
         assert hasattr(pilot_scorer, symbol)
         assert hasattr(pilot_service, symbol)
+
+
+def test_pilot_dialogue_exports_and_dockerfile_hardening() -> None:
+    from app.services import pilot_dialogue, pilot_service
+
+    for symbol in (
+        "LlmNotConfiguredError",
+        "LlmGenerationError",
+        "get_or_create_preferences",
+        "compute_quota_status",
+        "_build_resume_context",
+        "_select_top_pitches",
+        "_select_best_pitch",
+        "_short_company_focus",
+        "_relevant_verified_facts",
+        "generate_job_opener",
+        "_classify_hr_message",
+        "handle_incoming_hr_message",
+        "record_sent_reply",
+    ):
+        assert hasattr(pilot_dialogue, symbol)
+        assert getattr(pilot_service, symbol) is getattr(pilot_dialogue, symbol)
+
+    dockerfile = (app_config.project_root / "Dockerfile").read_text(encoding="utf-8")
+    assert "HEALTHCHECK" in dockerfile
+    assert "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in dockerfile
+    assert "USER repocv" in dockerfile

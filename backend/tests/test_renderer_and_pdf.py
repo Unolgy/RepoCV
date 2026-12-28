@@ -233,3 +233,48 @@ def test_template_recognize_style_and_basics_sync(client: TestClient) -> None:
     assert profile["content_json"]["age"] == "22岁"
     assert profile["content_json"]["political_status"] == "共青团员"
     assert profile["content_json"]["location"] == "上海"
+
+
+def test_pdf_and_docx_page_numbers(client: TestClient, tmp_path: Path) -> None:
+    import zipfile
+    import pymupdf
+    from app.services.export_formats import export_resume_to_docx
+
+    ver = client.get("/api/v1/resumes/res_one_page_ai").json()
+    doc = ResumeDocument.model_validate(ver["document_json"])
+
+    # 1. PDF 关闭页码时不应包含 "1 / 1"
+    style_off = doc.style.model_copy(deep=True)
+    style_off.show_page_numbers = False
+    html_off = render_resume_html(doc, style_off, title="无页码测试")
+    pdf_off = tmp_path / "no_pagenum.pdf"
+    export_html_to_pdf(html_off, pdf_off, expected_pages=1, show_page_numbers=False)
+    with pymupdf.open(str(pdf_off)) as pdoc:
+        text_off = "\n".join(p.get_text("text") for p in pdoc)
+    assert "1 / 1" not in text_off
+
+    # 2. PDF 开启页码时应盖上矢量 "1 / 1" 且仍保持标准 A4 尺寸
+    style_on = doc.style.model_copy(deep=True)
+    style_on.show_page_numbers = True
+    html_on = render_resume_html(doc, style_on, title="有页码测试")
+    pdf_on = tmp_path / "with_pagenum.pdf"
+    report_on = export_html_to_pdf(html_on, pdf_on, expected_pages=1, show_page_numbers=True)
+    assert report_on.pages == 1
+    assert 208.0 <= report_on.page_details[0].width_mm <= 212.0
+    assert 295.0 <= report_on.page_details[0].height_mm <= 299.0
+    with pymupdf.open(str(pdf_on)) as pdoc:
+        text_on = "\n".join(p.get_text("text") for p in pdoc)
+    assert "1 / 1" in text_on
+
+    # 3. DOCX 开启页码时页脚 XML 包含 PAGE 与 NUMPAGES 域
+    doc_on = doc.model_copy(deep=True)
+    doc_on.style.show_page_numbers = True
+    out_docx = tmp_path / "with_pagenum.docx"
+    export_resume_to_docx(doc_on, out_docx)
+    assert out_docx.is_file() and out_docx.stat().st_size > 1000
+    with zipfile.ZipFile(out_docx, "r") as zf:
+        footer_names = [n for n in zf.namelist() if "footer" in n and n.endswith(".xml")]
+        assert footer_names, "开启页脚页码后应生成 Word footer XML"
+        footer_xml = "\n".join(zf.read(n).decode("utf-8", errors="ignore") for n in footer_names)
+    assert "PAGE" in footer_xml
+    assert "NUMPAGES" in footer_xml

@@ -290,6 +290,7 @@ def export_pdf_with_report(
             html_text,
             out_pdf,
             expected_pages=row.target_pages,
+            show_page_numbers=bool(style.show_page_numbers),
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败: {exc}") from exc

@@ -147,6 +147,7 @@ export interface StyleConfig {
   layout_mode?: LayoutMode;
   sidebar_width_pct?: number;
   bullet_level_markers?: BulletMarker[];
+  show_page_numbers?: boolean;
 }
 
 export interface ResumeDocument {

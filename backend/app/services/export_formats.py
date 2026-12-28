@@ -261,6 +261,41 @@ def _set_bottom_border(paragraph: object, hex_color: str) -> None:
     p_pr.append(p_bdr)
 
 
+def _append_word_field(paragraph: object, field_name: str, *, font_size_pt: float = 8.0) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+
+    r_begin = paragraph.add_run()  # type: ignore[attr-defined]
+    r_begin.font.size = Pt(font_size_pt)
+    r_begin.font.color.rgb = RGBColor(100, 116, 139)
+    fld_begin = OxmlElement("w:fldChar")
+    fld_begin.set(qn("w:fldCharType"), "begin")
+    r_begin._r.append(fld_begin)
+
+    r_instr = paragraph.add_run()  # type: ignore[attr-defined]
+    r_instr.font.size = Pt(font_size_pt)
+    r_instr.font.color.rgb = RGBColor(100, 116, 139)
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = f" {field_name} "
+    r_instr._r.append(instr)
+
+    r_sep = paragraph.add_run()  # type: ignore[attr-defined]
+    fld_sep = OxmlElement("w:fldChar")
+    fld_sep.set(qn("w:fldCharType"), "separate")
+    r_sep._r.append(fld_sep)
+
+    r_val = paragraph.add_run("1")  # type: ignore[attr-defined]
+    r_val.font.size = Pt(font_size_pt)
+    r_val.font.color.rgb = RGBColor(100, 116, 139)
+
+    r_end = paragraph.add_run()  # type: ignore[attr-defined]
+    fld_end = OxmlElement("w:fldChar")
+    fld_end.set(qn("w:fldCharType"), "end")
+    r_end._r.append(fld_end)
+
+
 def export_resume_to_docx(
     doc: ResumeDocument,
     out_docx: Path,
@@ -288,6 +323,15 @@ def export_resume_to_docx(
     section.bottom_margin = Mm(max(8.0, float(target.style.margin_bottom_mm or 10.5)))
     section.left_margin = Mm(max(9.0, float(target.style.margin_x_mm or 13.5)))
     section.right_margin = Mm(max(9.0, float(target.style.margin_x_mm or 13.5)))
+
+    if target.style.show_page_numbers:
+        footer_p = section.footer.paragraphs[0]
+        footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _append_word_field(footer_p, "PAGE", font_size_pt=8.0)
+        sep = footer_p.add_run(" / ")
+        sep.font.size = Pt(8.0)
+        sep.font.color.rgb = RGBColor(100, 116, 139)
+        _append_word_field(footer_p, "NUMPAGES", font_size_pt=8.0)
 
     use_photo = bool(
         photo_path

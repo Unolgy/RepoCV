@@ -245,6 +245,21 @@ export const StylePopover: React.FC<StylePopoverProps> = ({ onClose }) => {
           </div>
         </div>
 
+        {/* 排版开关：页脚页码 */}
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-slate-600">页脚页码</span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] text-slate-700">
+            <input
+              type="checkbox"
+              data-testid="toggle-show-page-numbers"
+              checked={Boolean(doc.style.show_page_numbers)}
+              onChange={(e) => updateStyle({ show_page_numbers: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f6eb4]"
+            />
+            <span>底部居中显示 1 / N</span>
+          </label>
+        </div>
+
         {/* 模块标题语言 */}
         <div className="flex items-center justify-between text-[11px]">
           <span className="text-slate-600">标题语言</span>

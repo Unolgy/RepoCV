@@ -378,6 +378,14 @@ export const CanvasStage: React.FC = () => {
                         onInlineEdit={privacyMode ? undefined : handleInlineEdit}
                       />
                     </div>
+                    {displayDoc.style.show_page_numbers && (
+                      <div
+                        data-testid={`canvas-page-number-${pageNum}`}
+                        className="pointer-events-none absolute inset-x-0 bottom-[3.5mm] text-center text-[9px] text-slate-400 select-none"
+                      >
+                        {pageNum} / {metrics.pageCount}
+                      </div>
+                    )}
                   </div>
 
                   {/* 页间独立分隔带（仅在 2 页及以上时显示） */}

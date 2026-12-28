@@ -335,12 +335,54 @@ def verify_pdf(
     )
 
 
+def _stamp_pdf_page_numbers(pdf_path: Path) -> None:
+    """在每页底部居中区域写入矢量页码（1 / N），通过临时文件原子替换避免 Windows 文件锁。"""
+    try:
+        import pymupdf
+    except ImportError:
+        import fitz as pymupdf  # type: ignore
+
+    doc = pymupdf.open(str(pdf_path))
+    tmp_path = pdf_path.with_name(f"{pdf_path.stem}.pagenum_{uuid.uuid4().hex[:6]}.pdf")
+    try:
+        total = len(doc)
+        if total == 0:
+            return
+        for idx, page in enumerate(doc, start=1):
+            rect = page.rect
+            box = pymupdf.Rect(0, rect.height - 24, rect.width, rect.height - 4)
+            rc = page.insert_textbox(
+                box,
+                f"{idx} / {total}",
+                fontsize=8,
+                fontname="helv",
+                color=(0.39, 0.45, 0.55),
+                align=pymupdf.TEXT_ALIGN_CENTER,
+            )
+            if rc < 0:
+                label = f"{idx} / {total}"
+                tw = pymupdf.get_text_length(label, fontname="helv", fontsize=8)
+                page.insert_text(
+                    pymupdf.Point((rect.width - tw) / 2, rect.height - 8),
+                    label,
+                    fontsize=8,
+                    fontname="helv",
+                    color=(0.39, 0.45, 0.55),
+                )
+        doc.save(str(tmp_path), garbage=2, deflate=True)
+    finally:
+        doc.close()
+    if tmp_path.is_file() and tmp_path.stat().st_size > 0:
+        os.replace(tmp_path, pdf_path)
+
+
 def export_html_to_pdf(
     html_content: str,
     out_pdf: Path,
     *,
     preview_dir: Path | None = None,
     expected_pages: int | None = None,
+    show_page_numbers: bool = False,
 ) -> PdfVerifyReport:
     """导出纯矢量 A4 PDF 并执行 PyMuPDF 自动质检。"""
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
@@ -358,6 +400,9 @@ def export_html_to_pdf(
         except Exception as exc:
             errors.append(f"系统无头浏览器兜底失败: {exc}")
             raise RuntimeError("；".join(errors)) from exc
+
+    if show_page_numbers:
+        _stamp_pdf_page_numbers(out_pdf)
 
     return verify_pdf(
         out_pdf,

@@ -17,25 +17,6 @@ import type {
   TemplateId,
 } from "../types/resume";
 import type {
-  ApplicationListResponse,
-  BulletRewriteMode,
-  BulletRewriteResponse,
-  CopilotCitation,
-  CopilotDocumentUpdate,
-  CopilotEditOp,
-  CopilotPatchProposal,
-  HrOpenerResponse,
-  InterviewPrepResponse,
-  JdMatchReport,
-  JobApplication,
-  JobApplicationCreatePayload,
-  JobApplicationUpdatePayload,
-  L2TrimDiffResponse,
-  MockInterviewSession,
-  MockInterviewStartPayload,
-  TailorResumeResponse,
-} from "../types/career";
-import type {
   ConnectionTestResponse,
   GitProvider,
   GitRepo,
@@ -44,78 +25,20 @@ import type {
   ScanJobEvent,
 } from "../types/ingestion";
 import type { MaskedSettingsResponse, ModelDetectResponse } from "../types/settings";
-import { emitAuthRequired, getAccessToken, withAccessTokenUrl } from "./auth";
 import type {
   CustomSavedTemplate,
   PdfExportResponse,
   TemplateMeta,
   TemplateRecognizeResponse,
 } from "../types/template";
-import type {
-  DiscoveredJob,
-  DiscoveredJobListResponse,
-  GenerateOpenerResponse,
-  HrConversation,
-  HrConversationDetail,
-  HrMessage,
-  IncomingHrMessageResponse,
-  JobPreference,
-  PilotStatusResponse,
-  ProjectPitchCard,
-} from "../types/pilot";
+import { withAccessTokenUrl } from "./auth";
+import { careerApi } from "./careerApi";
+import { ApiError, authFetch, requestJson } from "./http";
+import { pilotApi } from "./pilotApi";
 
-export class ApiError extends Error {
-  status: number;
-  payload: unknown;
+export { ApiError };
 
-  constructor(status: number, message: string, payload?: unknown) {
-    super(message);
-    this.status = status;
-    this.payload = payload;
-  }
-}
-
-async function authFetch(url: string, init?: RequestInit): Promise<Response> {
-  const token = getAccessToken();
-  const headers = new Headers(init?.headers || {});
-  if (token && !headers.has("X-RepoCV-Access-Token") && !headers.has("Authorization")) {
-    headers.set("X-RepoCV-Access-Token", token);
-  }
-  const res = await fetch(url, { ...init, headers });
-  if (res.status === 401 && url.startsWith("/api/v1/")) {
-    emitAuthRequired();
-  }
-  return res;
-}
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await authFetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-  });
-  if (!res.ok) {
-    let payload: unknown = null;
-    let message = `请求失败 (${res.status})`;
-    try {
-      payload = await res.json();
-      if (payload && typeof payload === "object" && "detail" in payload) {
-        message = String((payload as { detail: unknown }).detail);
-      }
-    } catch {
-      // 保留默认错误信息
-    }
-    throw new ApiError(res.status, message, payload);
-  }
-  if (res.status === 204) {
-    return undefined as T;
-  }
-  return (await res.json()) as T;
-}
-
-export const api = {
+const coreApi = {
   // 模板
   listTemplates: () => requestJson<TemplateMeta[]>("/api/v1/templates"),
   listCustomTemplates: () => requestJson<CustomSavedTemplate[]>("/api/v1/templates/custom"),
@@ -267,7 +190,12 @@ export const api = {
   exportPdfReport: (
     resumeId: string,
     allowUnconfirmed = false,
-    opts?: { privacyMask?: boolean; maskIdentity?: boolean; downloadName?: string; includePreviews?: boolean }
+    opts?: {
+      privacyMask?: boolean;
+      maskIdentity?: boolean;
+      downloadName?: string;
+      includePreviews?: boolean;
+    }
   ) => {
     const qs = new URLSearchParams();
     qs.set("allow_unconfirmed", String(allowUnconfirmed));
@@ -591,263 +519,6 @@ export const api = {
     return () => es.close();
   },
 
-  // 求职闭环：JD 匹配 / ATS 评分 / 定向派生 / 开场白 / 面试题库
-  jdMatch: (resumeId: string, body: { jd_text: string; target_role?: string }) =>
-    requestJson<JdMatchReport>(`/api/v1/career/resumes/${resumeId}/jd-match`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  tailorResume: (
-    resumeId: string,
-    body: {
-      jd_text: string;
-      target_role?: string;
-      target_pages: number;
-      title?: string;
-      create_new_version?: boolean;
-    }
-  ) =>
-    requestJson<TailorResumeResponse>(`/api/v1/career/resumes/${resumeId}/tailor`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  generateHrOpener: (
-    resumeId: string,
-    body: { jd_text?: string; company_style: "startup" | "bigtech"; channel: "boss" | "wechat" }
-  ) =>
-    requestJson<HrOpenerResponse>(`/api/v1/career/resumes/${resumeId}/hr-opener`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  generateInterviewPrep: (resumeId: string, body: { project_titles?: string[] } = {}) =>
-    requestJson<InterviewPrepResponse>(`/api/v1/career/resumes/${resumeId}/interview-prep`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-
-  // 简历助手：行内要点改写 / L2 压行 Diff / POST SSE 流式对话
-  rewriteBullet: (body: {
-    text: string;
-    mode: BulletRewriteMode;
-    context_title?: string;
-    jd_hint?: string;
-  }) =>
-    requestJson<BulletRewriteResponse>("/api/v1/copilot/rewrite-bullet", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  getL2TrimDiffs: (resumeId: string) =>
-    requestJson<L2TrimDiffResponse>(`/api/v1/copilot/resumes/${resumeId}/l2-trim-diffs`, {
-      method: "POST",
-    }),
-  streamCopilotChat: async (
-    body: {
-      resume_id: string;
-      message: string;
-      history?: Array<{ role: "user" | "assistant"; content: string }>;
-    },
-    handlers: {
-      onCitations?: (citations: CopilotCitation[]) => void;
-      onToken?: (delta: string) => void;
-      onPatch?: (patch: CopilotPatchProposal) => void;
-      onPatchBatch?: (ops: CopilotEditOp[]) => void;
-      onDocumentUpdated?: (payload: CopilotDocumentUpdate & { document_json: ResumeDocument }) => void;
-      onDone?: () => void;
-    },
-    opts?: { signal?: AbortSignal }
-  ): Promise<void> => {
-    const res = await authFetch("/api/v1/copilot/chat/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: opts?.signal,
-    });
-    if (!res.ok || !res.body) {
-      throw new ApiError(res.status, `AI 助手连接失败 (${res.status})`);
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-
-    const dispatchBlock = (block: string) => {
-      let eventType = "message";
-      let dataLine = "";
-      for (const line of block.split(/\r?\n/)) {
-        if (line.startsWith("event:")) eventType = line.slice(6).trim();
-        else if (line.startsWith("data:")) dataLine += line.slice(5).trim();
-      }
-      if (!dataLine) return;
-      try {
-        const payload = JSON.parse(dataLine) as Record<string, unknown>;
-        if (eventType === "evidence_citation" && Array.isArray(payload.citations)) {
-          handlers.onCitations?.(payload.citations as CopilotCitation[]);
-        } else if (eventType === "token" && typeof payload.delta === "string") {
-          handlers.onToken?.(payload.delta);
-        } else if (eventType === "patch_proposal") {
-          handlers.onPatch?.(payload as unknown as CopilotPatchProposal);
-        } else if (eventType === "patch_batch" && Array.isArray(payload.ops)) {
-          handlers.onPatchBatch?.(payload.ops as CopilotEditOp[]);
-        } else if (eventType === "document_updated") {
-          handlers.onDocumentUpdated?.(
-            payload as unknown as CopilotDocumentUpdate & { document_json: ResumeDocument }
-          );
-        } else if (eventType === "done") {
-          handlers.onDone?.();
-        }
-      } catch {
-        // ignore malformed frame
-      }
-    };
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() || "";
-      for (const block of parts) {
-        dispatchBlock(block);
-      }
-    }
-    if (buffer.trim()) {
-      dispatchBlock(buffer);
-    }
-  },
-
-  // 投递追踪看板
-  listApplications: (params?: { status?: string; q?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.status && params.status !== "all") qs.set("status", params.status);
-    if (params?.q?.trim()) qs.set("q", params.q.trim());
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return requestJson<ApplicationListResponse>(`/api/v1/applications${suffix}`);
-  },
-  createApplication: (body: JobApplicationCreatePayload) =>
-    requestJson<JobApplication>("/api/v1/applications", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  updateApplication: (id: string, body: JobApplicationUpdatePayload) =>
-    requestJson<JobApplication>(`/api/v1/applications/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(body),
-    }),
-  deleteApplication: (id: string) =>
-    requestJson<{ deleted: boolean; id: string }>(`/api/v1/applications/${id}`, {
-      method: "DELETE",
-    }),
-
-  // AI 互动模拟面试官
-  startMockInterview: (resumeId: string, body: MockInterviewStartPayload) =>
-    requestJson<MockInterviewSession>(`/api/v1/career/resumes/${resumeId}/mock-interview/start`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  listMockInterviews: (resumeId?: string) => {
-    const suffix = resumeId ? `?resume_id=${encodeURIComponent(resumeId)}` : "";
-    return requestJson<MockInterviewSession[]>(`/api/v1/career/mock-interview${suffix}`);
-  },
-  getMockInterview: (sessionId: string) =>
-    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}`),
-  answerMockInterview: (sessionId: string, answer: string) =>
-    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}/answer`, {
-      method: "POST",
-      body: JSON.stringify({ answer }),
-    }),
-  finishMockInterview: (sessionId: string) =>
-    requestJson<MockInterviewSession>(`/api/v1/career/mock-interview/${sessionId}/finish`, {
-      method: "POST",
-    }),
-  deleteMockInterview: (sessionId: string) =>
-    requestJson<{ deleted: boolean; id: string }>(`/api/v1/career/mock-interview/${sessionId}`, {
-      method: "DELETE",
-    }),
-
-  // Boss 直聘自动求职助手
-  getPilotStatus: (platform = "boss") =>
-    requestJson<PilotStatusResponse>(`/api/v1/pilot/status?platform=${encodeURIComponent(platform)}`),
-  getPilotToken: () => requestJson<{ token: string }>("/api/v1/pilot/token"),
-  rotatePilotToken: () =>
-    requestJson<{ token: string }>("/api/v1/pilot/token/rotate", { method: "POST" }),
-  getPilotPreferences: () => requestJson<JobPreference>("/api/v1/pilot/preferences"),
-  updatePilotPreferences: (body: Partial<JobPreference>) =>
-    requestJson<JobPreference>("/api/v1/pilot/preferences", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
-  listPilotPitches: () => requestJson<ProjectPitchCard[]>("/api/v1/pilot/pitches"),
-  generatePilotPitches: (body: { resume_id?: string; use_llm?: boolean; force_refresh?: boolean } = {}) =>
-    requestJson<ProjectPitchCard[]>("/api/v1/pilot/pitches/generate", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  updatePilotPitch: (id: string, body: Partial<ProjectPitchCard>) =>
-    requestJson<ProjectPitchCard>(`/api/v1/pilot/pitches/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
-  deletePilotPitch: (id: string) =>
-    requestJson<void>(`/api/v1/pilot/pitches/${id}`, { method: "DELETE" }),
-  listPilotJobs: (tier = "all") =>
-    requestJson<DiscoveredJobListResponse>(`/api/v1/pilot/jobs?tier=${encodeURIComponent(tier)}`),
-  analyzePilotJob: (body: {
-    company: string;
-    company_intro?: string;
-    title: string;
-    city?: string;
-    salary_raw?: string;
-    hr_name?: string;
-    hr_title?: string;
-    hr_active_text?: string;
-    jd_text: string;
-    job_url?: string;
-    source_channel?: "web" | "android" | "manual";
-  }) =>
-    requestJson<DiscoveredJob>("/api/v1/pilot/jobs/analyze", {
-      method: "POST",
-      body: JSON.stringify({ platform: "boss", ...body }),
-    }),
-  generatePilotOpener: (
-    jobId: string,
-    body: { tone?: "pragmatic" | "bigtech"; ask_company_question?: boolean; use_llm?: boolean } = {}
-  ) =>
-    requestJson<GenerateOpenerResponse>(`/api/v1/pilot/jobs/${jobId}/opener`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  syncPilotJobApplication: (jobId: string, body: { opener_text?: string; action_type?: "greet_sent" | "greet_filled" | "greet_copied" } = {}) =>
-    requestJson<{ application_id: string; job: DiscoveredJob }>(`/api/v1/pilot/jobs/${jobId}/sync-application`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  listPilotConversations: () => requestJson<HrConversation[]>("/api/v1/pilot/conversations"),
-  getPilotConversation: (convId: string) =>
-    requestJson<HrConversationDetail>(`/api/v1/pilot/conversations/${convId}`),
-  sendIncomingHrMessage: (body: {
-    conversation_id?: string;
-    company?: string;
-    company_intro?: string;
-    job_title?: string;
-    hr_name?: string;
-    hr_title?: string;
-    jd_text?: string;
-    message_text: string;
-    use_llm?: boolean;
-  }) =>
-    requestJson<IncomingHrMessageResponse>("/api/v1/pilot/conversations/incoming", {
-      method: "POST",
-      body: JSON.stringify({ platform: "boss", source_channel: "manual", ...body }),
-    }),
-  replyPilotConversation: (convId: string, content: string, delivery_status: "manual_sent" | "auto_sent" = "manual_sent") =>
-    requestJson<HrMessage>(`/api/v1/pilot/conversations/${convId}/reply`, {
-      method: "POST",
-      body: JSON.stringify({ content, delivery_status }),
-    }),
-  togglePilotConversationPause: (convId: string) =>
-    requestJson<HrConversation>(`/api/v1/pilot/conversations/${convId}/toggle-pause`, {
-      method: "POST",
-    }),
-
   // 系统诊断、全库备份与清空演示数据
   getSystemDiagnostics: () =>
     requestJson<{
@@ -930,4 +601,10 @@ export const api = {
       "/api/v1/system/reset-demo",
       { method: "POST" }
     ),
+};
+
+export const api = {
+  ...coreApi,
+  ...careerApi,
+  ...pilotApi,
 };

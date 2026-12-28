@@ -180,6 +180,7 @@ class StyleConfig(BaseModel):
     bullet_level_markers: list[str] = Field(
         default_factory=lambda: ["template", "circle", "paren_num"]
     )
+    show_page_numbers: bool = False
 
 
 class ResumeDocument(BaseModel):
