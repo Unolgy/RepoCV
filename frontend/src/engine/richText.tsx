@@ -1,4 +1,5 @@
 import React from "react";
+import { withAccessTokenUrl } from "../api/auth";
 
 const ASSET_IMG_RE = /^\/api\/v1\/assets\/[A-Za-z0-9_-]+\/file(?:\?.*)?$/;
 
@@ -95,7 +96,7 @@ const ResizableInlineImage: React.FC<ResizableInlineImageProps> = ({
       <img
         ref={imgRef}
         className="rc-inline-img"
-        src={src}
+        src={withAccessTokenUrl(src)}
         alt={alt}
         draggable={false}
         style={effectiveWidth ? { width: `${effectiveWidth}px`, maxHeight: "none" } : undefined}

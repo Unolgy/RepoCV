@@ -44,7 +44,13 @@ import type {
   ScanJobEvent,
 } from "../types/ingestion";
 import type { MaskedSettingsResponse, ModelDetectResponse } from "../types/settings";
-import type { PdfExportResponse, TemplateMeta, TemplateRecognizeResponse } from "../types/template";
+import { emitAuthRequired, getAccessToken, withAccessTokenUrl } from "./auth";
+import type {
+  CustomSavedTemplate,
+  PdfExportResponse,
+  TemplateMeta,
+  TemplateRecognizeResponse,
+} from "../types/template";
 import type {
   DiscoveredJob,
   DiscoveredJobListResponse,
@@ -69,8 +75,21 @@ export class ApiError extends Error {
   }
 }
 
+async function authFetch(url: string, init?: RequestInit): Promise<Response> {
+  const token = getAccessToken();
+  const headers = new Headers(init?.headers || {});
+  if (token && !headers.has("X-RepoCV-Access-Token") && !headers.has("Authorization")) {
+    headers.set("X-RepoCV-Access-Token", token);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && url.startsWith("/api/v1/")) {
+    emitAuthRequired();
+  }
+  return res;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await authFetch(url, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -99,6 +118,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   // 模板
   listTemplates: () => requestJson<TemplateMeta[]>("/api/v1/templates"),
+  listCustomTemplates: () => requestJson<CustomSavedTemplate[]>("/api/v1/templates/custom"),
+  saveCustomTemplate: (body: { name: string; style_config: StyleConfig }) =>
+    requestJson<CustomSavedTemplate>("/api/v1/templates/custom", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteCustomTemplate: (id: string) =>
+    requestJson<void>(`/api/v1/templates/custom/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 
   // 简历版本
   listResumes: () => requestJson<ResumeVersionSummary[]>("/api/v1/resumes"),
@@ -191,7 +220,7 @@ export const api = {
     form.append("mode", opts.mode || "preview");
     if (opts.resumeId) form.append("resume_id", opts.resumeId);
     if (opts.title) form.append("title", opts.title);
-    const res = await fetch("/api/v1/resumes/import/document", {
+    const res = await authFetch("/api/v1/resumes/import/document", {
       method: "POST",
       body: form,
     });
@@ -238,12 +267,14 @@ export const api = {
   exportPdfReport: (
     resumeId: string,
     allowUnconfirmed = false,
-    opts?: { privacyMask?: boolean; maskIdentity?: boolean }
+    opts?: { privacyMask?: boolean; maskIdentity?: boolean; downloadName?: string; includePreviews?: boolean }
   ) => {
     const qs = new URLSearchParams();
     qs.set("allow_unconfirmed", String(allowUnconfirmed));
     if (opts?.privacyMask) qs.set("privacy_mask", "true");
     if (opts?.maskIdentity) qs.set("mask_identity", "true");
+    if (opts?.downloadName?.trim()) qs.set("download_name", opts.downloadName.trim());
+    if (opts?.includePreviews === false) qs.set("include_previews", "false");
     return requestJson<PdfExportResponse>(
       `/api/v1/resumes/${resumeId}/export/pdf-report?${qs.toString()}`,
       { method: "POST" }
@@ -258,7 +289,7 @@ export const api = {
     if (opts?.maskIdentity) qs.set("mask_identity", "true");
     if (opts?.stitched === false) qs.set("stitched", "false");
     if (opts?.dpi) qs.set("dpi", String(opts.dpi));
-    const res = await fetch(`/api/v1/resumes/${resumeId}/export/png?${qs.toString()}`, {
+    const res = await authFetch(`/api/v1/resumes/${resumeId}/export/png?${qs.toString()}`, {
       method: "POST",
     });
     if (!res.ok) {
@@ -275,7 +306,7 @@ export const api = {
     const qs = new URLSearchParams();
     if (opts?.privacyMask) qs.set("privacy_mask", "true");
     if (opts?.maskIdentity) qs.set("mask_identity", "true");
-    const res = await fetch(`/api/v1/resumes/${resumeId}/export/docx?${qs.toString()}`, {
+    const res = await authFetch(`/api/v1/resumes/${resumeId}/export/docx?${qs.toString()}`, {
       method: "POST",
     });
     if (!res.ok) {
@@ -290,7 +321,7 @@ export const api = {
     const qs = new URLSearchParams();
     if (opts?.privacyMask) qs.set("privacy_mask", "true");
     if (opts?.maskIdentity) qs.set("mask_identity", "true");
-    const res = await fetch(`/api/v1/resumes/${resumeId}/export/markdown?${qs.toString()}`, {
+    const res = await authFetch(`/api/v1/resumes/${resumeId}/export/markdown?${qs.toString()}`, {
       method: "POST",
     });
     if (!res.ok) {
@@ -305,7 +336,7 @@ export const api = {
     const form = new FormData();
     form.append("file", file);
     const suffix = forceRefresh ? "?force_refresh=true" : "";
-    const res = await fetch(`/api/v1/templates/recognize-style${suffix}`, {
+    const res = await authFetch(`/api/v1/templates/recognize-style${suffix}`, {
       method: "POST",
       body: form,
     });
@@ -329,7 +360,7 @@ export const api = {
     if (opts?.privacyMask) qs.set("privacy_mask", "true");
     if (opts?.maskIdentity) qs.set("mask_identity", "true");
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    const res = await fetch(`/api/v1/resumes/${resumeId}/export/editable-html${suffix}`, {
+    const res = await authFetch(`/api/v1/resumes/${resumeId}/export/editable-html${suffix}`, {
       method: "POST",
     });
     if (!res.ok) {
@@ -379,7 +410,7 @@ export const api = {
   uploadPhoto: async (file: File): Promise<PhotoUploadResponse> => {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/api/v1/assets/photo", { method: "POST", body: form });
+    const res = await authFetch("/api/v1/assets/photo", { method: "POST", body: form });
     if (!res.ok) {
       let msg = `上传证件照失败 (${res.status})`;
       try {
@@ -397,7 +428,7 @@ export const api = {
   ): Promise<{ asset_id: string; url: string; width: number; height: number }> => {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/api/v1/assets/inline-image", { method: "POST", body: form });
+    const res = await authFetch("/api/v1/assets/inline-image", { method: "POST", body: form });
     if (!res.ok) {
       let msg = `上传图片失败 (${res.status})`;
       try {
@@ -482,7 +513,7 @@ export const api = {
     for (const file of files) {
       form.append("files", file);
     }
-    const res = await fetch("/api/v1/ingest/folder/upload", { method: "POST", body: form });
+    const res = await authFetch("/api/v1/ingest/folder/upload", { method: "POST", body: form });
     if (!res.ok) {
       let msg = `上传文件失败 (${res.status})`;
       try {
@@ -511,7 +542,7 @@ export const api = {
     onDone?: (payload: ScanJobEvent) => void,
     onError?: (payload: ScanJobEvent) => void
   ): (() => void) => {
-    const es = new EventSource(`/api/v1/ingest/jobs/${jobId}/stream`);
+    const es = new EventSource(withAccessTokenUrl(`/api/v1/ingest/jobs/${jobId}/stream`));
     const knownEvents = [
       "stage",
       "repo_progress",
@@ -622,12 +653,14 @@ export const api = {
       onPatchBatch?: (ops: CopilotEditOp[]) => void;
       onDocumentUpdated?: (payload: CopilotDocumentUpdate & { document_json: ResumeDocument }) => void;
       onDone?: () => void;
-    }
+    },
+    opts?: { signal?: AbortSignal }
   ): Promise<void> => {
-    const res = await fetch("/api/v1/copilot/chat/stream", {
+    const res = await authFetch("/api/v1/copilot/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: opts?.signal,
     });
     if (!res.ok || !res.body) {
       throw new ApiError(res.status, `AI 助手连接失败 (${res.status})`);
@@ -835,7 +868,7 @@ export const api = {
       allowed_scan_roots_count: number;
     }>("/api/v1/system/diagnostics"),
   downloadSystemBackup: async (): Promise<{ blob: Blob; filename: string }> => {
-    const res = await fetch("/api/v1/system/backup");
+    const res = await authFetch("/api/v1/system/backup");
     if (!res.ok) {
       throw new ApiError(res.status, `导出备份失败 (${res.status})`);
     }
@@ -846,6 +879,52 @@ export const api = {
       filename: match ? match[1] : "repocv_backup.zip",
     };
   },
+  restoreSystemBackup: async (
+    file: File
+  ): Promise<{ restored: boolean; vault_files_count: number; resume_count: number }> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await authFetch("/api/v1/system/restore", {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `恢复备份失败 (${res.status})`;
+      try {
+        const data = (await res.json()) as { detail?: string };
+        if (data.detail) msg = data.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return (await res.json()) as { restored: boolean; vault_files_count: number; resume_count: number };
+  },
+  runSystemMaintenance: (body: { clean_exports?: boolean; checkpoint_wal?: boolean }) =>
+    requestJson<{
+      removed_exports_count: number;
+      freed_bytes: number;
+      diagnostics: {
+        db_size_bytes: number;
+        wal_size_bytes: number;
+        exports_count: number;
+        scan_jobs_count: number;
+        resume_count: number;
+        fact_count: number;
+        last_llm_error: {
+          section: string;
+          model: string;
+          status_code: number | null;
+          reason: string;
+          timestamp: string;
+        } | null;
+        access_token_enabled: boolean;
+        allowed_scan_roots_count: number;
+      };
+    }>("/api/v1/system/maintenance", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   resetDemoData: () =>
     requestJson<{ reset: boolean; resume_id: string; title: string }>(
       "/api/v1/system/reset-demo",

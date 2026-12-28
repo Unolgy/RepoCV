@@ -11,6 +11,8 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Square,
+  Trash2,
 } from "lucide-react";
 import { api } from "../../api/client";
 import { renderRichInline } from "../../engine/richText";
@@ -19,7 +21,64 @@ import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { CopilotChatMessage, CopilotEditOp, L2TrimDiffItem } from "../../types/career";
-import type { SmartOnePagePlan } from "../../types/resume";
+import type { ResumeDocument, SmartOnePagePlan } from "../../types/resume";
+
+const DEFAULT_COPILOT_MSG: CopilotChatMessage = {
+  role: "assistant",
+  content:
+    "我可以帮你检查简历内容、优化项目描述、调整到合适页数；也可以直接发我本地仓库路径或 GitHub 链接，我会自动读取并写入项目经历。",
+};
+
+function chatStorageKey(resumeId: string): string {
+  return `repocv_copilot_chat_${resumeId}`;
+}
+
+function loadChatHistory(resumeId: string): CopilotChatMessage[] {
+  try {
+    const raw = window.localStorage.getItem(chatStorageKey(resumeId));
+    if (!raw) return [DEFAULT_COPILOT_MSG];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.slice(-30) as CopilotChatMessage[];
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [DEFAULT_COPILOT_MSG];
+}
+
+function applyOpToDraft(draft: ResumeDocument, op: CopilotEditOp): void {
+  if (op.op === "update_basics" && op.field) {
+    draft.basics[op.field] = op.suggested_text;
+  } else if (op.op === "update_module_content" && op.module_id) {
+    const mod = draft.modules.find((m) => m.id === op.module_id);
+    if (mod) mod.content = op.suggested_text;
+  } else if (op.op === "update_entry_summary" && op.module_id && op.entry_id) {
+    const entry = draft.modules
+      .find((m) => m.id === op.module_id)
+      ?.items.find((it) => it.id === op.entry_id);
+    if (entry) entry.summary = op.suggested_text;
+  } else if (op.op === "add_bullet" && op.module_id && op.entry_id) {
+    const entry = draft.modules
+      .find((m) => m.id === op.module_id)
+      ?.items.find((it) => it.id === op.entry_id);
+    if (entry) {
+      entry.bullets.push({
+        id: `b_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        text: op.suggested_text,
+        fact_refs: [],
+        has_unconfirmed: op.suggested_text.includes("【待确认】"),
+        slop_warnings: [],
+      });
+    }
+  } else if (op.op === "update_bullet" && op.module_id && op.entry_id && op.bullet_id) {
+    const bullet = draft.modules
+      .find((m) => m.id === op.module_id)
+      ?.items.find((it) => it.id === op.entry_id)
+      ?.bullets.find((b) => b.id === op.bullet_id);
+    if (bullet) bullet.text = op.suggested_text;
+  }
+}
 
 export const RightDiagnosticPanel: React.FC = () => {
   const activeVersion = useResumeStore((s) => s.activeVersion);
@@ -69,19 +128,49 @@ export const RightDiagnosticPanel: React.FC = () => {
     };
   }, [activeModal]);
 
-  // AI 助手对话状态
-  const [messages, setMessages] = useState<CopilotChatMessage[]>([
-    {
-      role: "assistant",
-      content:
-        "我可以帮你检查简历内容、优化项目描述、调整到合适页数；也可以直接发我本地仓库路径或 GitHub 链接，我会自动读取并写入项目经历。",
-    },
-  ]);
+  // AI 助手对话状态（按 resume_id 持久化隔离，支持随时停止生成）
+  const activeResumeId = activeVersion?.id || "";
+  const [messages, setMessages] = useState<CopilotChatMessage[]>(() =>
+    activeResumeId ? loadChatHistory(activeResumeId) : [DEFAULT_COPILOT_MSG]
+  );
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [appliedOpIds, setAppliedOpIds] = useState<string[]>([]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const lastLoadedResumeRef = useRef<string>(activeResumeId);
+
+  // 切换简历版本时中断正在进行的流并加载对应会话记录
+  useEffect(() => {
+    if (!activeResumeId) return;
+    if (lastLoadedResumeRef.current === activeResumeId) return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+    setAppliedOpIds([]);
+    setMessages(loadChatHistory(activeResumeId));
+    lastLoadedResumeRef.current = activeResumeId;
+  }, [activeResumeId]);
+
+  // 仅保存最近 30 条对话到 localStorage
+  useEffect(() => {
+    if (!activeResumeId) return;
+    try {
+      window.localStorage.setItem(
+        chatStorageKey(activeResumeId),
+        JSON.stringify(messages.slice(-30))
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [activeResumeId, messages]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   if (!activeVersion || !doc) return null;
 
@@ -122,36 +211,7 @@ export const RightDiagnosticPanel: React.FC = () => {
   const applyEditOp = (op: CopilotEditOp) => {
     if (appliedOpIds.includes(op.id)) return;
     updateDocument((draft) => {
-      if (op.op === "update_basics" && op.field) {
-        draft.basics[op.field] = op.suggested_text;
-      } else if (op.op === "update_module_content" && op.module_id) {
-        const mod = draft.modules.find((m) => m.id === op.module_id);
-        if (mod) mod.content = op.suggested_text;
-      } else if (op.op === "update_entry_summary" && op.module_id && op.entry_id) {
-        const entry = draft.modules
-          .find((m) => m.id === op.module_id)
-          ?.items.find((it) => it.id === op.entry_id);
-        if (entry) entry.summary = op.suggested_text;
-      } else if (op.op === "add_bullet" && op.module_id && op.entry_id) {
-        const entry = draft.modules
-          .find((m) => m.id === op.module_id)
-          ?.items.find((it) => it.id === op.entry_id);
-        if (entry) {
-          entry.bullets.push({
-            id: `b_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-            text: op.suggested_text,
-            fact_refs: [],
-            has_unconfirmed: op.suggested_text.includes("【待确认】"),
-            slop_warnings: [],
-          });
-        }
-      } else if (op.op === "update_bullet" && op.module_id && op.entry_id && op.bullet_id) {
-        const bullet = draft.modules
-          .find((m) => m.id === op.module_id)
-          ?.items.find((it) => it.id === op.entry_id)
-          ?.bullets.find((b) => b.id === op.bullet_id);
-        if (bullet) bullet.text = op.suggested_text;
-      }
+      applyOpToDraft(draft, op);
     }, true);
     setAppliedOpIds((prev) => [...prev, op.id]);
   };
@@ -159,7 +219,32 @@ export const RightDiagnosticPanel: React.FC = () => {
   const applyAllEditOps = (ops: CopilotEditOp[]) => {
     const pending = ops.filter((o) => !appliedOpIds.includes(o.id));
     if (pending.length === 0) return;
-    pending.forEach((o) => applyEditOp(o));
+    // 合并为一次原子 updateDocument，确保单次 Ctrl+Z 即可撤回整批建议
+    updateDocument((draft) => {
+      pending.forEach((op) => applyOpToDraft(draft, op));
+    }, true);
+    setAppliedOpIds((prev) => [...prev, ...pending.map((o) => o.id)]);
+  };
+
+  const handleStopStream = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+  };
+
+  const handleClearChat = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+    setAppliedOpIds([]);
+    setMessages([DEFAULT_COPILOT_MSG]);
+    if (activeResumeId) {
+      try {
+        window.localStorage.removeItem(chatStorageKey(activeResumeId));
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const handleSendChat = async (rawPrompt?: string) => {
@@ -170,6 +255,9 @@ export const RightDiagnosticPanel: React.FC = () => {
     const nextHistory = [...messages, userMsg];
     setMessages([...nextHistory, { role: "assistant", content: "" }]);
     setStreaming(true);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
       await api.streamCopilotChat(
@@ -232,18 +320,30 @@ export const RightDiagnosticPanel: React.FC = () => {
           onDone: () => {
             setStreaming(false);
           },
-        }
+        },
+        { signal: controller.signal }
       );
     } catch (err) {
-      setMessages((prev) => {
-        const copy = [...prev];
-        copy[copy.length - 1] = {
-          role: "assistant",
-          content: err instanceof Error ? err.message : "对话请求失败，请稍后重试。",
-        };
-        return copy;
-      });
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setMessages((prev) => {
+          const copy = [...prev];
+          const last = copy[copy.length - 1];
+          const content = last?.content ? `${last.content}\n（已停止生成）` : "（已停止生成）";
+          copy[copy.length - 1] = { ...last, content };
+          return copy;
+        });
+      } else {
+        setMessages((prev) => {
+          const copy = [...prev];
+          copy[copy.length - 1] = {
+            role: "assistant",
+            content: err instanceof Error ? err.message : "对话请求失败，请稍后重试。",
+          };
+          return copy;
+        });
+      }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setStreaming(false);
     }
   };
@@ -290,7 +390,7 @@ export const RightDiagnosticPanel: React.FC = () => {
             AI 助手
           </button>
         </div>
-        {tab === "diag" && (
+        {tab === "diag" ? (
           <button
             type="button"
             onClick={() => void refreshLint()}
@@ -298,6 +398,16 @@ export const RightDiagnosticPanel: React.FC = () => {
             title="重新检测"
           >
             <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="copilot-clear-btn"
+            onClick={handleClearChat}
+            className="ml-1 rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+            title="清空当前简历对话记录"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
@@ -720,14 +830,27 @@ export const RightDiagnosticPanel: React.FC = () => {
               placeholder="提问，或贴入 GitHub 链接 / 本地仓库路径自动写入..."
               className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] focus:bg-white"
             />
-            <button
-              type="submit"
-              disabled={streaming || !input.trim()}
-              className="rounded-lg bg-[#0f6eb4] p-2 text-white hover:bg-[#0d5e9b] disabled:opacity-40"
-              title="发送"
-            >
-              {streaming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-            </button>
+            {streaming ? (
+              <button
+                type="button"
+                data-testid="copilot-stop-btn"
+                onClick={handleStopStream}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-2 text-[11px] font-medium text-white hover:bg-rose-700"
+                title="停止生成"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                停止
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="rounded-lg bg-[#0f6eb4] p-2 text-white hover:bg-[#0d5e9b] disabled:opacity-40"
+                title="发送"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            )}
           </form>
         </div>
       )}

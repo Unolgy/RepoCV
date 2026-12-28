@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   LayoutTemplate,
@@ -18,11 +18,11 @@ import type {
   TemplateRecognizeResponse,
 } from "../../types/template";
 
-const CUSTOM_TPL_STORAGE_KEY = "repocv_custom_templates_v1";
+const LEGACY_CUSTOM_TPL_STORAGE_KEY = "repocv_custom_templates_v1";
 
-function loadCustomTemplates(): CustomSavedTemplate[] {
+function readLegacyCustomTemplates(): CustomSavedTemplate[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_TPL_STORAGE_KEY);
+    const raw = localStorage.getItem(LEGACY_CUSTOM_TPL_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -31,15 +31,7 @@ function loadCustomTemplates(): CustomSavedTemplate[] {
   }
 }
 
-function saveCustomTemplates(list: CustomSavedTemplate[]): void {
-  try {
-    localStorage.setItem(CUSTOM_TPL_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-/** 纯 CSS 绘制的微型骨架预览图，直观区分 10 套模板结构。 */
+/** 真实字体与中文标题结构的等比微缩简历卡片预览。 */
 const TemplateMiniPreview: React.FC<{ tpl: TemplateMeta }> = ({ tpl }) => {
   const c = tpl.default_accent;
   const isSidebar =
@@ -50,120 +42,194 @@ const TemplateMiniPreview: React.FC<{ tpl: TemplateMeta }> = ({ tpl }) => {
   const isBanner = tpl.id === "sky-banner" || isBannerTwoCol;
   const isClassicBlue = tpl.id === "classic-blue";
   const isMinimal = tpl.id === "minimal-ats" || tpl.id === "academic-latex";
+  const isSerif = tpl.default_style?.font_family === "serif";
+  const fontClass = isSerif ? "font-serif" : "font-sans";
 
   if (isSidebar) {
     return (
-      <div className="flex h-36 w-full overflow-hidden rounded-lg border border-slate-200 bg-white">
-        <div className="w-[34%] p-2 flex flex-col gap-1.5" style={{ backgroundColor: c }}>
-          <div className="mx-auto h-6 w-6 rounded-full bg-white/30" />
-          <div className="mx-auto h-1.5 w-10 rounded bg-white/80" />
-          <div className="mt-1 space-y-1">
-            <div className="h-1 w-full rounded bg-white/40" />
-            <div className="h-1 w-4/5 rounded bg-white/40" />
-            <div className="h-1 w-3/5 rounded bg-white/40" />
+      <div className={`flex h-40 w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-[5.5px] leading-[1.35] ${fontClass}`}>
+        <div className="flex w-[36%] flex-col gap-1.5 p-2 text-white" style={{ backgroundColor: c }}>
+          <div className="mx-auto flex h-6 w-6 items-center justify-center rounded-full border border-white/60 bg-white/20 text-[6px] font-bold">
+            照
           </div>
-          <div className="mt-2 space-y-1">
-            <div className="h-1 w-3/4 rounded bg-white/60" />
-            <div className="h-1 w-full rounded bg-white/35" />
+          <div className="text-center">
+            <div className="text-[7px] font-bold tracking-wide">林知远</div>
+            <div className="text-[4.8px] text-white/80">AI 应用工程师</div>
+          </div>
+          <div className="space-y-0.5 border-t border-white/25 pt-1 text-[4.5px] text-white/85">
+            <div>138-0000-0000</div>
+            <div className="truncate">dev@example.com</div>
+            <div>上海 / 杭州</div>
+          </div>
+          <div className="space-y-0.5 border-t border-white/25 pt-1">
+            <div className="font-semibold text-white">核心技能</div>
+            <div className="text-[4.5px] text-white/80">Python · Go · React</div>
+            <div className="text-[4.5px] text-white/80">FastAPI · Redis</div>
           </div>
         </div>
-        <div className="flex-1 p-2.5 space-y-2">
-          <div className="space-y-1">
-            <div className="h-1.5 w-12 rounded" style={{ backgroundColor: c }} />
-            <div className="h-1 w-full rounded bg-slate-200" />
-            <div className="h-1 w-5/6 rounded bg-slate-200" />
-            <div className="h-1 w-4/5 rounded bg-slate-200" />
+        <div className="flex-1 space-y-2 p-2.5 text-slate-700">
+          <div className="space-y-0.5">
+            <div className="border-b pb-0.5 text-[6px] font-bold" style={{ borderColor: c, color: c }}>
+              教育背景
+            </div>
+            <div className="flex justify-between font-semibold text-slate-900">
+              <span>哈佛大学</span>
+              <span className="text-slate-400">2022–2026</span>
+            </div>
+            <div className="text-[4.8px] text-slate-500">计算机科学 · GPA 3.7</div>
           </div>
-          <div className="space-y-1">
-            <div className="h-1.5 w-12 rounded" style={{ backgroundColor: c }} />
-            <div className="h-1 w-full rounded bg-slate-200" />
-            <div className="h-1 w-3/4 rounded bg-slate-200" />
+          <div className="space-y-0.5">
+            <div className="border-b pb-0.5 text-[6px] font-bold" style={{ borderColor: c, color: c }}>
+              项目经历
+            </div>
+            <div className="font-semibold text-slate-900">分布式日志检索平台</div>
+            <div className="text-[4.6px] text-slate-500">• 引入物化视图降低 P95 延迟</div>
+            <div className="text-[4.6px] text-slate-500">• 支撑日均亿级写入稳定运行</div>
+          </div>
+          <div className="space-y-0.5">
+            <div className="border-b pb-0.5 text-[6px] font-bold" style={{ borderColor: c, color: c }}>
+              实习经历
+            </div>
+            <div className="font-semibold text-slate-900">星云科技 · 后端实习</div>
+            <div className="text-[4.6px] text-slate-500">• 异步导出改造省 54% 内存</div>
           </div>
         </div>
       </div>
     );
   }
 
+  const renderSectionTitle = (label: string) => {
+    if (isClassicBlue) {
+      return (
+        <div className="flex overflow-hidden rounded-[1.5px]" style={{ backgroundColor: `${c}1f` }}>
+          <span className="px-1.5 py-[1px] text-[5.8px] font-bold text-white" style={{ backgroundColor: c }}>
+            {label}
+          </span>
+        </div>
+      );
+    }
+    if (isBanner) {
+      return (
+        <div className="flex items-center gap-1">
+          <span className="h-px flex-1 bg-slate-200" />
+          <span className="text-[5.8px] font-bold" style={{ color: c }}>
+            {label}
+          </span>
+          <span className="h-px flex-1 bg-slate-200" />
+        </div>
+      );
+    }
+    if (tpl.id === "slate-icon-bar") {
+      return (
+        <div className="flex items-center gap-1 border-b pb-0.5" style={{ borderColor: c }}>
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c }} />
+          <span className="text-[5.8px] font-bold text-slate-900">{label}</span>
+        </div>
+      );
+    }
+    if (tpl.id === "navy-classic-photo") {
+      return (
+        <div className="border-b-2 pb-0.5 text-[5.8px] font-bold" style={{ borderColor: c, color: c }}>
+          {label}
+        </div>
+      );
+    }
+    return (
+      <div className="border-b pb-0.5 text-[5.8px] font-bold" style={{ borderColor: c, color: isMinimal ? "#111827" : c }}>
+        {label}
+      </div>
+    );
+  };
+
   return (
-    <div className="flex h-36 w-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
-      {/* Header 骨架 */}
+    <div className={`flex h-40 w-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-white text-[5.5px] leading-[1.35] text-slate-700 ${fontClass}`}>
+      {/* Header */}
       <div
-        className={`flex items-center justify-between px-3 py-2.5 ${
-          isBanner ? "bg-[#f4f7fb] border-b border-slate-200" : ""
-        } ${isMinimal ? "justify-center text-center border-b border-slate-300" : ""}`}
+        className={`flex items-center justify-between px-3 py-2 ${
+          isBanner ? "border-b border-slate-200 bg-[#f4f7fb]" : ""
+        } ${isMinimal ? "flex-col justify-center border-b border-slate-300 text-center" : ""}`}
       >
-        <div className={`space-y-1 ${isMinimal ? "flex flex-col items-center" : "flex-1"}`}>
-          <div className="h-2.5 w-14 rounded-sm bg-slate-800" />
-          <div className="h-1.5 w-20 rounded-sm" style={{ backgroundColor: c, opacity: 0.75 }} />
-          <div className="h-1 w-24 rounded-sm bg-slate-200" />
+        <div className={isMinimal ? "space-y-0.5" : "min-w-0 flex-1 space-y-0.5"}>
+          <div className="text-[9px] font-bold tracking-tight text-slate-900">林知远</div>
+          <div className="text-[5.2px] font-medium" style={{ color: isMinimal ? "#475569" : c }}>
+            后端与全栈 / AI 应用工程师
+          </div>
+          <div className="text-[4.5px] text-slate-400">
+            138-0000-0000 · dev@example.com · 杭州
+          </div>
         </div>
         {!isMinimal && !isTimeline && (
           <div
-            className={`shrink-0 border border-slate-200 bg-slate-100 ${
+            className={`flex shrink-0 items-center justify-center border border-slate-200 bg-slate-50 text-[5px] text-slate-400 ${
               isBanner ? "h-8 w-8 rounded-full" : "h-9 w-7 rounded-[2px]"
             }`}
-          />
+          >
+            证件照
+          </div>
         )}
       </div>
 
-      {/* Body 骨架 */}
-      <div className="flex-1 space-y-2 px-3 py-2">
+      {/* Body */}
+      <div className="flex-1 space-y-1.5 px-3 py-2">
         {isBannerTwoCol ? (
-          <div className="grid h-full grid-cols-[34%_1fr] gap-2">
+          <div className="grid h-full grid-cols-[36%_1fr] gap-2">
             <div className="space-y-1.5 border-r border-slate-200 pr-2">
-              <div className="h-1.5 w-8 rounded-sm" style={{ backgroundColor: c }} />
-              <div className="h-1 w-full rounded bg-slate-200" />
-              <div className="h-1 w-4/5 rounded bg-slate-200" />
-              <div className="mt-1.5 h-1.5 w-8 rounded-sm" style={{ backgroundColor: c }} />
-              <div className="h-1 w-full rounded bg-slate-200" />
+              {renderSectionTitle("专业技能")}
+              <div className="text-[4.6px] text-slate-600">Python / Go / TS</div>
+              <div className="text-[4.6px] text-slate-600">FastAPI / Redis</div>
+              {renderSectionTitle("教育背景")}
+              <div className="font-semibold text-slate-900">哈佛大学</div>
+              <div className="text-[4.5px] text-slate-500">计算机科学</div>
             </div>
             <div className="space-y-1.5">
-              <div className="h-1.5 w-10 rounded-sm" style={{ backgroundColor: c }} />
-              <div className="h-1 w-full rounded bg-slate-200" />
-              <div className="h-1 w-5/6 rounded bg-slate-200" />
-              <div className="mt-1 h-1.5 w-10 rounded-sm" style={{ backgroundColor: c }} />
-              <div className="h-1 w-full rounded bg-slate-200" />
+              {renderSectionTitle("项目经历")}
+              <div className="font-semibold text-slate-900">实时日志检索平台</div>
+              <div className="text-[4.6px] text-slate-500">• 查询延迟从 3.4s 降至 280ms</div>
+              {renderSectionTitle("实习经历")}
+              <div className="font-semibold text-slate-900">星云科技 · 研发实习</div>
+              <div className="text-[4.6px] text-slate-500">• 分片导出降内存峰值 54%</div>
             </div>
           </div>
         ) : isTimeline ? (
-          [0, 1, 2].map((i) => (
-            <div key={i} className="grid grid-cols-[24px_1fr] gap-2 items-start">
-              <div className="pt-0.5 space-y-0.5 flex flex-col items-end">
-                <div className="h-1.5 w-5 rounded-sm" style={{ backgroundColor: c }} />
-                <div className="h-0.5 w-3" style={{ backgroundColor: c }} />
+          <div className="space-y-1.5">
+            {[
+              ["教育", "哈佛大学 · 计算机科学", "GPA 3.7 · 核心课程全优"],
+              ["实习", "星云科技 · 后端开发", "异步导出改造降内存 54%"],
+              ["项目", "日志检索与监控平台", "物化视图优化查询延迟"],
+            ].map(([lbl, title, sub]) => (
+              <div key={lbl} className="grid grid-cols-[20px_1fr] items-start gap-1.5">
+                <div className="pt-0.5 text-right text-[5px] font-bold" style={{ color: c }}>
+                  {lbl}
+                </div>
+                <div className="border-l pl-1.5" style={{ borderColor: `${c}66` }}>
+                  <div className="font-semibold text-slate-900">{title}</div>
+                  <div className="text-[4.5px] text-slate-500">{sub}</div>
+                </div>
               </div>
-              <div className="border-l border-slate-200 pl-2 space-y-1">
-                <div className="h-1 w-full rounded bg-slate-200" />
-                <div className="h-1 w-4/5 rounded bg-slate-200" />
-              </div>
-            </div>
-          ))
+            ))}
+          </div>
         ) : (
-          [0, 1].map((i) => (
-            <div key={i} className="space-y-1">
-              {isClassicBlue ? (
-                <div className="flex items-center rounded-[2px] overflow-hidden" style={{ backgroundColor: `${c}1f` }}>
-                  <div className="h-2.5 w-10" style={{ backgroundColor: c }} />
-                </div>
-              ) : isBanner ? (
-                <div className="flex items-center gap-1.5">
-                  <div className="h-px flex-1 bg-slate-200" />
-                  <div className="h-1.5 w-8 rounded-sm" style={{ backgroundColor: c }} />
-                  <div className="h-px flex-1 bg-slate-200" />
-                </div>
-              ) : (
-                <div className="flex items-center gap-1 border-b pb-0.5" style={{ borderColor: c }}>
-                  {tpl.id === "slate-icon-bar" && (
-                    <div className="h-2 w-2 rounded-full" style={{ backgroundColor: c }} />
-                  )}
-                  <div className="h-1.5 w-10 rounded-sm" style={{ backgroundColor: c }} />
-                </div>
-              )}
-              <div className="h-1 w-full rounded bg-slate-200" />
-              <div className="h-1 w-11/12 rounded bg-slate-200" />
-              <div className="h-1 w-3/4 rounded bg-slate-200" />
+          <>
+            <div className="space-y-0.5">
+              {renderSectionTitle("教育背景")}
+              <div className="flex justify-between font-semibold text-slate-900">
+                <span>哈佛大学 · 计算机科学</span>
+                <span className="text-[4.5px] font-normal text-slate-400">2022–2026</span>
+              </div>
+              <div className="text-[4.6px] text-slate-500">GPA 3.69 / 4.0（前 12%）</div>
             </div>
-          ))
+            <div className="space-y-0.5">
+              {renderSectionTitle("项目经历")}
+              <div className="flex justify-between font-semibold text-slate-900">
+                <span>分布式日志检索平台</span>
+                <span className="text-[4.5px] font-normal text-slate-400">2025.02–05</span>
+              </div>
+              <div className="border-l-2 border-slate-200 pl-1.5 text-[4.6px] text-slate-500">
+                <div>• 引入物化视图将查询 P95 延迟降至 280ms</div>
+                <div>• 分片异步流式导出降低内存峰值 54%</div>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -178,7 +244,7 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
 
   const tplList = templates.length > 0 ? templates : LOCAL_TEMPLATES;
   const [tab, setTab] = useState<"builtin" | "recognize">("builtin");
-  const [customList, setCustomList] = useState<CustomSavedTemplate[]>(() => loadCustomTemplates());
+  const [customList, setCustomList] = useState<CustomSavedTemplate[]>([]);
 
   const [dragging, setDragging] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
@@ -188,6 +254,41 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
   const [savedMsg, setSavedMsg] = useState("");
   const [lastFile, setLastFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncCustomTemplates = async () => {
+      try {
+        const legacy = readLegacyCustomTemplates();
+        if (legacy.length > 0) {
+          for (const item of legacy) {
+            try {
+              await api.saveCustomTemplate({
+                name: item.name,
+                style_config: item.style_config,
+              });
+            } catch {
+              // skip invalid legacy item
+            }
+          }
+          try {
+            localStorage.removeItem(LEGACY_CUSTOM_TPL_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+        }
+        const rows = await api.listCustomTemplates();
+        if (!cancelled) setCustomList(rows);
+      } catch {
+        // Fallback if backend is unreachable
+        if (!cancelled) setCustomList(readLegacyCustomTemplates());
+      }
+    };
+    void syncCustomTemplates();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!doc) return null;
 
@@ -215,24 +316,27 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
     onClose();
   };
 
-  const handleSaveRecognized = () => {
+  const handleSaveRecognized = async () => {
     if (!result) return;
-    const item: CustomSavedTemplate = {
-      id: `ctpl_${Date.now().toString(36)}`,
-      name: saveName.trim() || `自定义 · ${result.matched_template_name}`,
-      style_config: result.style_config,
-      created_at: new Date().toISOString(),
-    };
-    const next = [item, ...customList];
-    setCustomList(next);
-    saveCustomTemplates(next);
-    setSavedMsg("已保存到「我的模板」");
+    try {
+      const saved = await api.saveCustomTemplate({
+        name: saveName.trim() || `自定义 · ${result.matched_template_name}`,
+        style_config: result.style_config,
+      });
+      setCustomList((prev) => [saved, ...prev]);
+      setSavedMsg("已保存到「我的模板」（已入库备份）");
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "保存模板失败");
+    }
   };
 
-  const handleDeleteCustom = (id: string) => {
-    const next = customList.filter((x) => x.id !== id);
-    setCustomList(next);
-    saveCustomTemplates(next);
+  const handleDeleteCustom = async (id: string) => {
+    try {
+      await api.deleteCustomTemplate(id);
+      setCustomList((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "删除模板失败");
+    }
   };
 
   return (
@@ -243,6 +347,7 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
       <div
         className="flex max-h-[86vh] w-full max-w-5xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
+        data-testid="template-gallery-modal"
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
           <div className="flex items-center gap-2">
@@ -361,7 +466,7 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteCustom(item.id)}
+                          onClick={() => void handleDeleteCustom(item.id)}
                           className="ml-2 rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                           title="删除"
                         >
@@ -493,7 +598,7 @@ export const TemplateGalleryModal: React.FC<{ onClose: () => void }> = ({ onClos
                     />
                     <button
                       type="button"
-                      onClick={handleSaveRecognized}
+                      onClick={() => void handleSaveRecognized()}
                       className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       保存到我的模板

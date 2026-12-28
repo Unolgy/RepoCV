@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import io
+import shutil
+import sqlite3
+import stat
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import config
@@ -32,7 +37,7 @@ from app.db.models import (
     ResumeVersion,
     ScanJob,
 )
-from app.db.session import checkpoint_db, get_db
+from app.db.session import checkpoint_db, engine, get_db, init_db
 from app.logging_config import get_logger
 from app.schemas.resume import ResumeBasics, ResumeDocument, ResumeModule, StyleConfig
 from app.services.anti_slop_guard import enrich_document_diagnostics
@@ -171,3 +176,178 @@ def reset_demo_data(db: Session = Depends(get_db)) -> dict[str, Any]:
         "resume_id": blank.id,
         "title": blank.title,
     }
+
+
+class MaintenanceRequest(BaseModel):
+    """本地运维维护请求。"""
+
+    clean_exports: bool = False
+    checkpoint_wal: bool = False
+
+
+def _validate_zip_member_name(raw_name: str) -> PurePosixPath:
+    """校验 ZIP 内文件路径安全性，禁止路径穿越、盘符与绝对路径。"""
+    normalized = raw_name.replace("\\", "/")
+    if normalized.startswith("/") or ":" in normalized:
+        raise HTTPException(status_code=400, detail=f"备份包包含非法路径：{raw_name}")
+    posix = PurePosixPath(normalized)
+    if any(part in ("", "..") for part in posix.parts):
+        raise HTTPException(status_code=400, detail=f"备份包包含越界路径：{raw_name}")
+    return posix
+
+
+@router.post("/maintenance")
+def run_system_maintenance(
+    payload: MaintenanceRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """清理临时导出缓存文件并/或执行 SQLite WAL 压缩整理。"""
+    removed_count = 0
+    freed_bytes = 0
+    if payload.clean_exports and config.exports_dir.is_dir():
+        for p in list(config.exports_dir.iterdir()):
+            if not p.is_file():
+                continue
+            try:
+                freed_bytes += p.stat().st_size
+                p.unlink(missing_ok=True)
+                removed_count += 1
+            except OSError:
+                pass
+    if payload.checkpoint_wal:
+        checkpoint_db(db.get_bind())  # type: ignore[arg-type]
+
+    logger.info("已执行系统维护：清理导出 %d 个（释放 %d B），WAL=%s", removed_count, freed_bytes, payload.checkpoint_wal)
+    return {
+        "removed_exports_count": removed_count,
+        "freed_bytes": freed_bytes,
+        "diagnostics": get_system_diagnostics(db),
+    }
+
+
+@router.post("/restore")
+def restore_system_backup(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """从导出的 ZIP 备份安全还原 repocv.db 与 vault_files/（校验 SQLite 完整性并支持失败回滚）。"""
+    max_bytes = 200 * 1024 * 1024
+    raw = file.file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传的备份文件为空")
+    if len(raw) > max_bytes:
+        raise HTTPException(status_code=413, detail="备份包不能超过 200MB")
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=400, detail="不是有效的 ZIP 压缩包") from exc
+
+    stage_dir = Path(tempfile.mkdtemp(prefix="repocv_restore_"))
+    backup_db_path = Path(f"{config.db_path}.pre_restore.bak")
+    db_replaced = False
+    vault_files_count = 0
+
+    try:
+        with zf:
+            infos = zf.infolist()
+            has_db = False
+            for info in infos:
+                if info.is_dir():
+                    continue
+                # 拒绝符号链接
+                if stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF):
+                    raise HTTPException(status_code=400, detail=f"备份包不允许包含符号链接：{info.filename}")
+                rel_posix = _validate_zip_member_name(info.filename)
+                if rel_posix.as_posix() == "repocv.db":
+                    has_db = True
+                    target = stage_dir / "repocv.db"
+                    with zf.open(info) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                elif rel_posix.parts[0] == "vault_files" and len(rel_posix.parts) > 1:
+                    if rel_posix.name == ".secret_key":
+                        continue
+                    sub_rel = Path(*rel_posix.parts[1:])
+                    target = (stage_dir / "vault_files" / sub_rel).resolve()
+                    stage_vault_root = (stage_dir / "vault_files").resolve()
+                    if not target.is_relative_to(stage_vault_root):
+                        raise HTTPException(status_code=400, detail=f"附件路径越界：{info.filename}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(info) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    vault_files_count += 1
+
+            if not has_db:
+                raise HTTPException(status_code=400, detail="备份包中缺少 repocv.db")
+
+        staged_db = stage_dir / "repocv.db"
+        with staged_db.open("rb") as f:
+            header = f.read(16)
+        if header != b"SQLite format 3\x00":
+            raise HTTPException(status_code=400, detail="repocv.db 不是有效的 SQLite 数据库文件")
+
+        conn = sqlite3.connect(str(staged_db))
+        try:
+            check_row = conn.execute("PRAGMA integrity_check;").fetchone()
+            if not check_row or str(check_row[0]).lower() != "ok":
+                raise HTTPException(status_code=400, detail="数据库完整性校验未通过")
+        finally:
+            conn.close()
+
+        # 关闭会话与连接池，执行安全替换
+        db.close()
+        engine.dispose()
+        if config.db_path.is_file():
+            shutil.copy2(config.db_path, backup_db_path)
+
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(f"{config.db_path}{suffix}")
+            if sidecar.exists():
+                sidecar.unlink(missing_ok=True)
+
+        config.db_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(staged_db, config.db_path)
+        db_replaced = True
+
+        staged_vault = stage_dir / "vault_files"
+        if staged_vault.is_dir():
+            config.vault_files_dir.mkdir(parents=True, exist_ok=True)
+            for item in staged_vault.rglob("*"):
+                if not item.is_file():
+                    continue
+                rel = item.relative_to(staged_vault)
+                dest = config.vault_files_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, dest)
+
+        init_db()
+        checkpoint_db(engine)
+
+        conn2 = sqlite3.connect(str(config.db_path))
+        try:
+            resume_count = int(conn2.execute("SELECT COUNT(*) FROM resume_versions;").fetchone()[0])
+        except Exception:
+            resume_count = 0
+        finally:
+            conn2.close()
+
+        backup_db_path.unlink(missing_ok=True)
+        logger.info("已从备份包恢复数据库与 %d 个附件（简历数=%d）", vault_files_count, resume_count)
+        return {
+            "restored": True,
+            "vault_files_count": vault_files_count,
+            "resume_count": resume_count,
+        }
+    except HTTPException:
+        if db_replaced and backup_db_path.is_file():
+            shutil.copy2(backup_db_path, config.db_path)
+            backup_db_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        if db_replaced and backup_db_path.is_file():
+            shutil.copy2(backup_db_path, config.db_path)
+            backup_db_path.unlink(missing_ok=True)
+        logger.exception("恢复备份失败")
+        raise HTTPException(status_code=500, detail=f"恢复备份失败：{exc}") from exc
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)

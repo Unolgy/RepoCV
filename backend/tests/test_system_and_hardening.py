@@ -232,3 +232,177 @@ def test_redact_secrets_and_llm_error_capture(monkeypatch, db_session) -> None:
     last = llm_mod.get_last_llm_error()
     assert last is not None and last["status_code"] == 401
     assert "supersecret123456" not in last["reason"]
+
+
+def test_custom_templates_crud(client: TestClient) -> None:
+    created = client.post(
+        "/api/v1/templates/custom",
+        json={
+            "name": "测试自定义蓝",
+            "style_config": {"template_id": "classic-blue", "accent_color": "#0d7a72"},
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+    assert item["name"] == "测试自定义蓝"
+    assert item["style_config"]["accent_color"] == "#0d7a72"
+
+    listing = client.get("/api/v1/templates/custom")
+    assert listing.status_code == 200
+    assert any(x["id"] == item["id"] for x in listing.json())
+
+    deleted = client.delete(f"/api/v1/templates/custom/{item['id']}")
+    assert deleted.status_code == 204
+    listing_after = client.get("/api/v1/templates/custom")
+    assert all(x["id"] != item["id"] for x in listing_after.json())
+
+
+def test_pdf_export_previews_custom_name_and_query_token(client: TestClient, monkeypatch) -> None:
+    resp = client.post(
+        "/api/v1/resumes/res_one_page_ai/export/pdf-report?allow_unconfirmed=true&download_name=测试投递版&include_previews=true"
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "download_name=" in data["download_url"]
+    assert len(data["preview_urls"]) >= 1
+    preview_url = data["preview_urls"][0]
+    png_resp = client.get(preview_url)
+    assert png_resp.status_code == 200
+    assert png_resp.headers["content-type"].startswith("image/png")
+
+    # 开启 access_token 时支持 ?access_token= 读取导出预览图
+    fake_cfg = replace(app_config, access_token="preview-query-secret")
+    monkeypatch.setattr("app.main.config", fake_cfg)
+    guarded = create_app()
+    with TestClient(guarded) as tc:
+        assert tc.get(preview_url).status_code == 401
+        assert tc.get(f"{preview_url}?access_token=wrong").status_code == 401
+        assert tc.get(f"{preview_url}?access_token=preview-query-secret").status_code == 200
+
+
+def test_system_maintenance_cleans_exports(client: TestClient) -> None:
+    dummy = app_config.exports_dir / "temp_cleanup_check.png"
+    dummy.write_bytes(b"png-bytes")
+    assert dummy.is_file()
+
+    res = client.post(
+        "/api/v1/system/maintenance",
+        json={"clean_exports": True, "checkpoint_wal": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["removed_exports_count"] >= 1
+    assert body["freed_bytes"] >= 9
+    assert not dummy.exists()
+    assert body["diagnostics"]["exports_count"] == 0
+
+
+def test_system_restore_validation_and_isolated_roundtrip(tmp_path: Path, monkeypatch) -> None:
+    import sqlite3
+
+    # 1. 构造隔离目标目录与库
+    target_dir = tmp_path / "restore_target"
+    target_dir.mkdir()
+    target_db = target_dir / "repocv.db"
+    target_vault = target_dir / "vault_files"
+    target_vault.mkdir()
+    target_exports = target_dir / "exports"
+    target_exports.mkdir()
+
+    fake_engine = create_engine(
+        f"sqlite:///{target_db.as_posix()}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(fake_engine)
+    TestSession = sessionmaker(bind=fake_engine, autoflush=False, autocommit=False)
+
+    fake_cfg = replace(
+        app_config,
+        data_dir=target_dir,
+        db_path=target_db,
+        vault_files_dir=target_vault,
+        exports_dir=target_exports,
+    )
+    monkeypatch.setattr(system_api, "config", fake_cfg)
+    monkeypatch.setattr(system_api, "engine", fake_engine)
+
+    # 2. 构造合法备份 zip（包含 1 份简历和 1 个附件）
+    src_db = tmp_path / "src.db"
+    src_engine = create_engine(f"sqlite:///{src_db.as_posix()}")
+    Base.metadata.create_all(src_engine)
+    SrcSession = sessionmaker(bind=src_engine)
+    with SrcSession() as sdb:
+        sdb.add(
+            ResumeVersion(
+                id="res_restored_1",
+                title="恢复后简历",
+                slug="restored-1",
+                target_role="",
+                target_pages=1,
+                is_master=True,
+                template_id="classic-blue",
+                style_config_json={},
+                document_json={"basics": {}, "modules": [], "style": {"template_id": "classic-blue"}},
+            )
+        )
+        sdb.commit()
+    src_engine.dispose()
+
+    valid_buf = io.BytesIO()
+    with zipfile.ZipFile(valid_buf, "w") as zf:
+        zf.write(src_db, arcname="repocv.db")
+        zf.writestr("vault_files/avatar.txt", "avatar-ok")
+    valid_bytes = valid_buf.getvalue()
+
+    # 3. 构造越界路径 zip 和假 SQLite zip
+    traversal_buf = io.BytesIO()
+    with zipfile.ZipFile(traversal_buf, "w") as zf:
+        zf.write(src_db, arcname="repocv.db")
+        zf.writestr("../evil.txt", "boom")
+
+    bad_db_buf = io.BytesIO()
+    with zipfile.ZipFile(bad_db_buf, "w") as zf:
+        zf.writestr("repocv.db", b"not-a-sqlite-file-at-all")
+
+    iso_app = FastAPI()
+    iso_app.include_router(system_api.router)
+
+    def _override_db():
+        with TestSession() as db:
+            yield db
+
+    iso_app.dependency_overrides[get_db] = _override_db
+
+    try:
+        with TestClient(iso_app) as tc:
+            r_bad_path = tc.post(
+                "/api/v1/system/restore",
+                files={"file": ("bad.zip", traversal_buf.getvalue(), "application/zip")},
+            )
+            assert r_bad_path.status_code == 400
+
+            r_bad_db = tc.post(
+                "/api/v1/system/restore",
+                files={"file": ("bad_db.zip", bad_db_buf.getvalue(), "application/zip")},
+            )
+            assert r_bad_db.status_code == 400
+
+            r_ok = tc.post(
+                "/api/v1/system/restore",
+                files={"file": ("ok.zip", valid_bytes, "application/zip")},
+            )
+            assert r_ok.status_code == 200
+            body = r_ok.json()
+            assert body["restored"] is True
+            assert body["resume_count"] == 1
+            assert body["vault_files_count"] == 1
+
+        assert (target_vault / "avatar.txt").read_text(encoding="utf-8") == "avatar-ok"
+        conn = sqlite3.connect(str(target_db))
+        try:
+            row = conn.execute("SELECT title FROM resume_versions WHERE id='res_restored_1'").fetchone()
+            assert row is not None and row[0] == "恢复后简历"
+        finally:
+            conn.close()
+    finally:
+        fake_engine.dispose()

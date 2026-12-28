@@ -72,6 +72,16 @@ def create_app() -> FastAPI:
             auth_header = (request.headers.get("Authorization") or "").strip()
             bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
             provided = bearer or (request.headers.get("X-RepoCV-Access-Token") or "").strip()
+            if (
+                not provided
+                and request.method == "GET"
+                and (
+                    path.startswith("/api/v1/assets/")
+                    or path.startswith("/api/v1/exports/")
+                    or path.startswith("/api/v1/ingest/jobs/")
+                )
+            ):
+                provided = (request.query_params.get("access_token") or "").strip()
             if not provided or not secrets.compare_digest(provided, expected):
                 return JSONResponse(status_code=401, content={"detail": "缺少或无效的访问口令"})
         return await call_next(request)

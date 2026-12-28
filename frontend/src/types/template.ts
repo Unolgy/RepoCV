@@ -34,6 +34,7 @@ export interface PdfVerifyReport {
 
 export interface PdfExportResponse {
   download_url: string;
+  preview_urls?: string[];
   verify: PdfVerifyReport;
   unconfirmed_override: boolean;
 }

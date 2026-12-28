@@ -9,6 +9,7 @@ import {
 import type { TemplateMeta } from "../types/template";
 
 import { renderRichInline, sanitizeLinkUrl, type RichRenderOptions } from "./richText";
+import { withAccessTokenUrl } from "../api/auth";
 import { buildOrderedBasicsMeta, type BasicsMetaItem } from "./basicsMeta";
 import { resolveBulletMarkers } from "./bulletMarkers";
 
@@ -324,7 +325,7 @@ export const ResumeRenderer: React.FC<ResumeRendererProps> = ({
     .sort((a, b) => a.order - b.order);
 
   const photoUrl = doc.basics.photo_asset_id
-    ? `/api/v1/assets/${doc.basics.photo_asset_id}/file?variant=cropped`
+    ? withAccessTokenUrl(`/api/v1/assets/${doc.basics.photo_asset_id}/file?variant=cropped`)
     : null;
 
   const photoShape = activeStyle.photo_shape || "rect";

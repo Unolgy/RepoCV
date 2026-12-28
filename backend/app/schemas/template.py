@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -51,6 +52,7 @@ class PdfExportResponse(BaseModel):
     """PDF 导出并附带验页结果响应。"""
 
     download_url: str
+    preview_urls: list[str] = Field(default_factory=list)
     verify: PdfVerifyReport
     unconfirmed_override: bool = False
 
@@ -66,3 +68,19 @@ class TemplateRecognizeResponse(BaseModel):
     used_vlm: bool = False
     cached: bool = False
     preview_summary: str = ""
+
+
+class CustomTemplateCreate(BaseModel):
+    """保存自定义识别模板请求。"""
+
+    name: str = Field(min_length=1, max_length=160)
+    style_config: StyleConfig
+
+
+class CustomTemplateRead(BaseModel):
+    """自定义模板返回对象。"""
+
+    id: str
+    name: str
+    style_config: StyleConfig
+    created_at: datetime

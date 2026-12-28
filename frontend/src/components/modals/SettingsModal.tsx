@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Database, Download, KeyRound, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Database, Download, KeyRound, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
 import { api } from "../../api/client";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
@@ -34,6 +34,8 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   >({});
   const [resetConfirm, setResetConfirm] = useState(false);
   const [maintBusy, setMaintBusy] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshDiagnostics = async () => {
     try {
@@ -219,6 +221,38 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       flash("已清空演示数据，保留了已保存的模型配置");
     } catch (err) {
       flash(err instanceof Error ? err.message : "重置失败");
+    } finally {
+      setMaintBusy(false);
+    }
+  };
+
+  const handleMaintenance = async (opts: { clean_exports?: boolean; checkpoint_wal?: boolean }) => {
+    setMaintBusy(true);
+    try {
+      const res = await api.runSystemMaintenance(opts);
+      setDiag(res.diagnostics);
+      if (opts.clean_exports) {
+        flash(`已清理 ${res.removed_exports_count} 个临时导出文件（释放 ${formatBytes(res.freed_bytes)}）`);
+      } else {
+        flash("数据库 WAL 整理完成");
+      }
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "维护操作失败");
+    } finally {
+      setMaintBusy(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestoreFile) return;
+    setMaintBusy(true);
+    try {
+      const res = await api.restoreSystemBackup(pendingRestoreFile);
+      setPendingRestoreFile(null);
+      await Promise.all([loadVault(), loadInitial(), refreshDiagnostics()]);
+      flash(`备份已还原：共 ${res.resume_count} 份简历、${res.vault_files_count} 个附件`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "备份还原失败");
     } finally {
       setMaintBusy(false);
     }
@@ -490,25 +524,96 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   data-testid="system-backup-btn"
                   disabled={maintBusy}
                   onClick={() => void handleBackup()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                 >
                   <Download className="h-3.5 w-3.5 text-[#0f6eb4]" />
                   导出全库备份 (.zip)
                 </button>
 
+                <button
+                  type="button"
+                  data-testid="system-restore-btn"
+                  disabled={maintBusy}
+                  onClick={() => restoreInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#0f6eb4]" />
+                  导入备份恢复 (.zip)
+                </button>
+                <input
+                  ref={restoreInputRef}
+                  type="file"
+                  accept=".zip"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setPendingRestoreFile(f);
+                    e.target.value = "";
+                  }}
+                />
+
+                <button
+                  type="button"
+                  data-testid="system-clean-exports-btn"
+                  disabled={maintBusy}
+                  onClick={() => void handleMaintenance({ clean_exports: true })}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-slate-500" />
+                  清理导出缓存{diag ? ` (${diag.exports_count})` : ""}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="system-checkpoint-btn"
+                  disabled={maintBusy}
+                  onClick={() => void handleMaintenance({ checkpoint_wal: true })}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                  整理数据库
+                </button>
+              </div>
+
+              {pendingRestoreFile && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">
+                  <span className="truncate">
+                    即将用 <strong>{pendingRestoreFile.name}</strong> 覆盖当前数据库与附件，是否继续？
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={maintBusy}
+                      onClick={() => void handleConfirmRestore()}
+                      className="rounded bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700"
+                    >
+                      确认还原
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingRestoreFile(null)}
+                      className="rounded border border-amber-300 bg-white px-2 py-1 text-amber-800"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/70 pt-2">
                 {!resetConfirm ? (
                   <button
                     type="button"
                     data-testid="system-reset-demo-btn"
                     disabled={maintBusy}
                     onClick={() => setResetConfirm(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     清空演示数据，从空白开始

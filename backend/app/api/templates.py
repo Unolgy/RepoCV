@@ -14,10 +14,16 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import config
-from app.db.models import IngestedAsset, ResumeVersion
+from app.db.models import CustomTemplate, IngestedAsset, ResumeVersion
 from app.db.session import get_db
 from app.schemas.resume import ResumeDocument, StyleConfig
-from app.schemas.template import PdfExportResponse, TemplateMeta, TemplateRecognizeResponse
+from app.schemas.template import (
+    CustomTemplateCreate,
+    CustomTemplateRead,
+    PdfExportResponse,
+    TemplateMeta,
+    TemplateRecognizeResponse,
+)
 from app.services.anti_slop_guard import lint_document
 from app.services.export_formats import (
     apply_privacy_mask,
@@ -162,6 +168,76 @@ def preview_resume_html(
     return HTMLResponse(content=html_text)
 
 
+def _render_pdf_preview_thumbnails(pdf_path: Path, export_id: str, max_pages: int = 6) -> list[str]:
+    """使用 PyMuPDF 渲染前 max_pages 页低开销缩略图 PNG 供导出弹窗即时预览。"""
+    try:
+        import pymupdf
+    except ImportError:
+        import fitz as pymupdf  # type: ignore
+
+    urls: list[str] = []
+    doc = pymupdf.open(str(pdf_path))
+    try:
+        for idx, page in enumerate(doc, start=1):
+            if idx > max_pages:
+                break
+            pix = page.get_pixmap(dpi=120)
+            thumb_name = f"{export_id}_p{idx}.png"
+            thumb_path = config.exports_dir / thumb_name
+            pix.save(str(thumb_path))
+            urls.append(f"/api/v1/exports/{thumb_name}")
+    finally:
+        doc.close()
+    return urls
+
+
+@router.get("/templates/custom", response_model=list[CustomTemplateRead])
+def list_custom_templates(db: Session = Depends(get_db)) -> list[CustomTemplateRead]:
+    """列出全部已持久化的自定义模板风格。"""
+    rows = db.query(CustomTemplate).order_by(CustomTemplate.created_at.desc()).all()
+    return [
+        CustomTemplateRead(
+            id=r.id,
+            name=r.name,
+            style_config=StyleConfig.model_validate(r.style_config_json),
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/templates/custom", response_model=CustomTemplateRead, status_code=201)
+def create_custom_template(
+    payload: CustomTemplateCreate,
+    db: Session = Depends(get_db),
+) -> CustomTemplateRead:
+    """将识别或自定义的模板风格保存到 SQLite，便于跨设备备份与迁移。"""
+    row = CustomTemplate(
+        id=f"ctpl_{uuid.uuid4().hex[:10]}",
+        name=payload.name.strip()[:160],
+        style_config_json=payload.style_config.model_dump(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return CustomTemplateRead(
+        id=row.id,
+        name=row.name,
+        style_config=StyleConfig.model_validate(row.style_config_json),
+        created_at=row.created_at,
+    )
+
+
+@router.delete("/templates/custom/{tpl_id}", status_code=204)
+def delete_custom_template(tpl_id: str, db: Session = Depends(get_db)) -> None:
+    """删除指定的自定义模板风格。"""
+    row = db.get(CustomTemplate, tpl_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="自定义模板不存在")
+    db.delete(row)
+    db.commit()
+
+
 @router.post("/resumes/{resume_id}/export/pdf-report", response_model=PdfExportResponse)
 def export_pdf_with_report(
     resume_id: str,
@@ -169,6 +245,8 @@ def export_pdf_with_report(
     template_id: str | None = Query(default=None),
     privacy_mask: bool = Query(default=False),
     mask_identity: bool = Query(default=False),
+    download_name: str | None = Query(default=None),
+    include_previews: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> PdfExportResponse | JSONResponse:
     """导出纯矢量 A4 PDF，返回 PyMuPDF 验页报告与下载 URL（同步函数以安全运行 Playwright）。"""
@@ -216,10 +294,20 @@ def export_pdf_with_report(
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败: {exc}") from exc
 
-    friendly_name = urllib.parse.quote(_safe_filename(f"{row.title}{name_suffix}", "pdf"))
+    base_name = (download_name or "").strip() or f"{row.title}{name_suffix}"
+    if privacy_mask and download_name and not base_name.endswith("-脱敏版"):
+        base_name = f"{base_name}-脱敏版"
+    friendly_name = urllib.parse.quote(_safe_filename(base_name, "pdf"))
+    preview_urls: list[str] = []
+    if include_previews:
+        try:
+            preview_urls = _render_pdf_preview_thumbnails(out_pdf, export_id)
+        except Exception:
+            preview_urls = []
     _cleanup_old_exports()
     return PdfExportResponse(
         download_url=f"/api/v1/exports/{out_pdf.name}?download_name={friendly_name}",
+        preview_urls=preview_urls,
         verify=verify,
         unconfirmed_override=bool(unconfirmed_issues and allow_unconfirmed),
     )
@@ -383,13 +471,15 @@ def download_export_file(
     file_name: str,
     download_name: str | None = Query(default=None),
 ) -> FileResponse:
-    """下载已生成的导出 PDF 文件（防止路径穿越）。"""
+    """下载已生成的导出 PDF 或预览 PNG 文件（严格防止路径穿越）。"""
     safe_name = Path(file_name).name
-    if safe_name != file_name or not safe_name.endswith(".pdf"):
+    if safe_name != file_name or not (safe_name.endswith(".pdf") or safe_name.endswith(".png")):
         raise HTTPException(status_code=400, detail="非法文件名")
     target = (config.exports_dir / safe_name).resolve()
     if target.parent != config.exports_dir.resolve() or not target.is_file():
         raise HTTPException(status_code=404, detail="导出文件不存在")
+    if safe_name.endswith(".png"):
+        return FileResponse(str(target), media_type="image/png")
     disp_name = download_name or safe_name
     return FileResponse(
         str(target),

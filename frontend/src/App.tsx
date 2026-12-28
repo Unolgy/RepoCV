@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { onAuthRequired } from "./api/auth";
 import { api } from "./api/client";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TopBar } from "./components/layout/TopBar";
 import { LeftSidebar } from "./components/editor/LeftSidebar";
 import { CanvasStage } from "./components/preview/CanvasStage";
 import { RightDiagnosticPanel } from "./components/copilot/RightDiagnosticPanel";
+import { AccessTokenModal } from "./components/modals/AccessTokenModal";
 import { WorkbenchModals } from "./components/modals/Modals";
 import { LOCAL_TEMPLATES } from "./engine/templateLoader";
 import { useResumeStore } from "./store/useResumeStore";
@@ -20,6 +22,9 @@ export const App: React.FC = () => {
   const saveStatus = useResumeStore((s) => s.saveStatus);
   const saveError = useResumeStore((s) => s.saveError);
   const flushSave = useResumeStore((s) => s.flushSave);
+  const pendingLocalDraft = useResumeStore((s) => s.pendingLocalDraft);
+  const restoreLocalDraft = useResumeStore((s) => s.restoreLocalDraft);
+  const discardLocalDraft = useResumeStore((s) => s.discardLocalDraft);
   const undo = useResumeStore((s) => s.undo);
   const redo = useResumeStore((s) => s.redo);
   const loadVault = useVaultStore((s) => s.loadVault);
@@ -33,26 +38,54 @@ export const App: React.FC = () => {
   const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
 
   const [bootError, setBootError] = useState("");
+  const [authNeeded, setAuthNeeded] = useState(false);
   const [draggingSide, setDraggingSide] = useState<"left" | "right" | null>(null);
 
-  useEffect(() => {
-    const boot = async () => {
-      try {
-        const [tpls] = await Promise.all([
-          api.listTemplates().catch(() => LOCAL_TEMPLATES),
-          loadVault(),
-          loadInitial(),
-        ]);
-        setTemplates(tpls);
-      } catch (err) {
-        setBootError(err instanceof Error ? err.message : "无法连接到本地后端服务");
+  const boot = useCallback(async () => {
+    setBootError("");
+    try {
+      const [tpls] = await Promise.all([
+        api.listTemplates().catch((err) => {
+          if (err && typeof err === "object" && "status" in err && err.status === 401) {
+            throw err;
+          }
+          return LOCAL_TEMPLATES;
+        }),
+        loadVault(),
+        loadInitial(),
+      ]);
+      setTemplates(tpls);
+      setAuthNeeded(false);
+    } catch (err) {
+      if (err && typeof err === "object" && "status" in err && err.status === 401) {
+        setAuthNeeded(true);
+        return;
       }
-    };
-    void boot();
+      setBootError(err instanceof Error ? err.message : "无法连接到本地后端服务");
+    }
   }, [loadInitial, loadVault, setTemplates]);
 
   useEffect(() => {
+    const unsub = onAuthRequired(() => setAuthNeeded(true));
+    void boot();
+    return unsub;
+  }, [boot]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void flushSave();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (useWorkbenchStore.getState().activeModal !== "none") {
+          setActiveModal("none");
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const inInput =
         target &&
@@ -70,7 +103,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, flushSave, setActiveModal]);
 
   const startResize = (side: "left" | "right") => (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -91,6 +124,17 @@ export const App: React.FC = () => {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
+
+  if (authNeeded) {
+    return (
+      <AccessTokenModal
+        onUnlocked={() => {
+          setAuthNeeded(false);
+          void boot();
+        }}
+      />
+    );
+  }
 
   if (bootError) {
     return (
@@ -114,6 +158,34 @@ export const App: React.FC = () => {
         }`}
       >
         <TopBar onOpenExportModal={() => setActiveModal("export")} />
+        {pendingLocalDraft && (
+          <div
+            data-testid="local-draft-recovery-banner"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900"
+          >
+            <span>
+              检测到当前简历有未同步的本地草稿（暂存于 {pendingLocalDraft.savedAt}），是否恢复？
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="restore-local-draft-btn"
+                onClick={restoreLocalDraft}
+                className="rounded bg-amber-600 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-amber-700"
+              >
+                恢复本地草稿
+              </button>
+              <button
+                type="button"
+                data-testid="discard-local-draft-btn"
+                onClick={discardLocalDraft}
+                className="rounded border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
+              >
+                忽略草稿
+              </button>
+            </div>
+          </div>
+        )}
         {saveStatus === "error" && (
           <div className="flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-xs text-rose-800">
             <span>自动保存失败（草稿已暂存浏览器本地）：{saveError || "请检查后端连接"}</span>
@@ -127,42 +199,42 @@ export const App: React.FC = () => {
           </div>
         )}
         <main className="flex min-h-0 flex-1 overflow-hidden">
-        {leftPanelOpen && (
-          <>
-            <LeftSidebar />
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="调整左侧栏宽度"
-              data-testid="resize-left-pane"
-              onPointerDown={startResize("left")}
-              onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-              title="拖动调整左侧栏宽度（双击恢复默认）"
-              className={`w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#0f6eb4]/50 ${
-                draggingSide === "left" ? "bg-[#0f6eb4]" : "bg-transparent"
-              }`}
-            />
-          </>
-        )}
-        <CanvasStage />
-        {rightPanelOpen && (
-          <>
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="调整右侧栏宽度"
-              data-testid="resize-right-pane"
-              onPointerDown={startResize("right")}
-              onDoubleClick={() => setRightWidth(DEFAULT_RIGHT_WIDTH)}
-              title="拖动调整右侧栏宽度（双击恢复默认）"
-              className={`w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#0f6eb4]/50 ${
-                draggingSide === "right" ? "bg-[#0f6eb4]" : "bg-transparent"
-              }`}
-            />
-            <RightDiagnosticPanel />
-          </>
-        )}
-      </main>
+          {leftPanelOpen && (
+            <>
+              <LeftSidebar />
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整左侧栏宽度"
+                data-testid="resize-left-pane"
+                onPointerDown={startResize("left")}
+                onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
+                title="拖动调整左侧栏宽度（双击恢复默认）"
+                className={`w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#0f6eb4]/50 ${
+                  draggingSide === "left" ? "bg-[#0f6eb4]" : "bg-transparent"
+                }`}
+              />
+            </>
+          )}
+          <CanvasStage />
+          {rightPanelOpen && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整右侧栏宽度"
+                data-testid="resize-right-pane"
+                onPointerDown={startResize("right")}
+                onDoubleClick={() => setRightWidth(DEFAULT_RIGHT_WIDTH)}
+                title="拖动调整右侧栏宽度（双击恢复默认）"
+                className={`w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#0f6eb4]/50 ${
+                  draggingSide === "right" ? "bg-[#0f6eb4]" : "bg-transparent"
+                }`}
+              />
+              <RightDiagnosticPanel />
+            </>
+          )}
+        </main>
         <WorkbenchModals />
       </div>
     </ErrorBoundary>

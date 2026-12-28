@@ -448,3 +448,14 @@ class HrMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     conversation: Mapped[HrConversation] = relationship(back_populates="messages")
+
+
+class CustomTemplate(Base):
+    """用户保存的自定义模板风格（如通过 PDF/图片识别后保存，随 SQLite 备份与迁移）。"""
+
+    __tablename__ = "custom_templates"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    style_config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

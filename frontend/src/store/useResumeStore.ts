@@ -119,6 +119,7 @@ export interface ResumeState {
   saveStatus: "idle" | "saving" | "saved" | "error";
   saveError: string;
   loading: boolean;
+  pendingLocalDraft: { resumeId: string; savedAt: string; document: ResumeDocument } | null;
 
   loadInitial: () => Promise<void>;
   selectVersion: (id: string) => Promise<void>;
@@ -160,6 +161,8 @@ export interface ResumeState {
   redo: () => void;
   flushSave: () => Promise<void>;
   refreshLint: () => Promise<void>;
+  restoreLocalDraft: () => void;
+  discardLocalDraft: () => void;
 
   loadSnapshots: () => Promise<void>;
   createSnapshot: (label: string) => Promise<void>;
@@ -208,6 +211,7 @@ export const useResumeStore = create<ResumeState>((set, get) => {
     saveStatus: "idle",
     saveError: "",
     loading: false,
+    pendingLocalDraft: null,
 
     loadInitial: async () => {
       set({ loading: true });
@@ -242,6 +246,23 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       } catch {
         // ignore storage errors
       }
+      let pendingLocalDraft: { resumeId: string; savedAt: string; document: ResumeDocument } | null = null;
+      try {
+        const rawDraft = window.localStorage.getItem(`repocv_unsaved_draft_${id}`);
+        if (rawDraft) {
+          const parsed = JSON.parse(rawDraft) as {
+            updatedAt?: number;
+            savedAt?: string;
+            document?: ResumeDocument;
+          };
+          if (parsed && parsed.document && Array.isArray(parsed.document.modules)) {
+            const ts = parsed.savedAt || (parsed.updatedAt ? new Date(parsed.updatedAt).toLocaleString() : "未知时间");
+            pendingLocalDraft = { resumeId: id, savedAt: ts, document: parsed.document };
+          }
+        }
+      } catch {
+        pendingLocalDraft = null;
+      }
       set({
         activeVersion: ver,
         document: cloneDoc(ver.document_json),
@@ -249,6 +270,7 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         future: [],
         saveStatus: "saved",
         saveError: "",
+        pendingLocalDraft,
       });
       await Promise.all([get().refreshLint(), get().loadSnapshots()]);
     },
@@ -662,7 +684,11 @@ export const useResumeStore = create<ResumeState>((set, get) => {
         try {
           window.localStorage.setItem(
             `repocv_unsaved_draft_${activeVersion.id}`,
-            JSON.stringify({ updatedAt: Date.now(), document })
+            JSON.stringify({
+              updatedAt: Date.now(),
+              savedAt: new Date().toLocaleString(),
+              document,
+            })
           );
         } catch {
           // ignore storage quota errors
@@ -672,6 +698,32 @@ export const useResumeStore = create<ResumeState>((set, get) => {
           saveError: err instanceof Error ? err.message : "自动保存失败",
         });
       }
+    },
+
+    restoreLocalDraft: () => {
+      const pending = get().pendingLocalDraft;
+      const curDoc = get().document;
+      if (!pending || !curDoc) return;
+      set({
+        past: [...get().past.slice(-(MAX_HISTORY - 1)), cloneDoc(curDoc)],
+        future: [],
+        document: cloneDoc(pending.document),
+        pendingLocalDraft: null,
+      });
+      scheduleSave();
+      scheduleLint();
+    },
+
+    discardLocalDraft: () => {
+      const pending = get().pendingLocalDraft;
+      if (pending) {
+        try {
+          window.localStorage.removeItem(`repocv_unsaved_draft_${pending.resumeId}`);
+        } catch {
+          // ignore
+        }
+      }
+      set({ pendingLocalDraft: null });
     },
 
     refreshLint: async () => {

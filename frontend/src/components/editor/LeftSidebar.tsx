@@ -43,6 +43,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { renderRichInline } from "../../engine/richText";
 import type { BulletRewriteMode, BulletRewriteResponse } from "../../types/career";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
@@ -1746,6 +1747,38 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
             } else if (indent < 2) {
               onChangeIndent((indent + 1) as 0 | 1 | 2);
             }
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+            const k = e.key.toLowerCase();
+            if (k === "b" || k === "i") {
+              e.preventDefault();
+              const marker = k === "b" ? "**" : "*";
+              const el = ref.current;
+              const start = el?.selectionStart ?? value.length;
+              const end = el?.selectionEnd ?? value.length;
+              const selected = value.slice(start, end);
+              const isWrapped =
+                selected.length >= marker.length * 2 &&
+                selected.startsWith(marker) &&
+                selected.endsWith(marker) &&
+                !(k === "i" && selected.startsWith("**") && selected.endsWith("**"));
+              const nextVal = isWrapped
+                ? value.slice(0, start) + selected.slice(marker.length, -marker.length) + value.slice(end)
+                : value.slice(0, start) + marker + (selected || "关键词") + marker + value.slice(end);
+              onChange(nextVal);
+              window.setTimeout(() => {
+                if (!ref.current) return;
+                ref.current.focus();
+                if (isWrapped) {
+                  ref.current.setSelectionRange(start, end - marker.length * 2);
+                } else {
+                  const innerStart = start + marker.length;
+                  ref.current.setSelectionRange(innerStart, innerStart + (selected || "关键词").length);
+                }
+                onSelectionChange();
+              }, 0);
+            }
           }
         }}
         onKeyUp={onSelectionChange}
@@ -1763,6 +1796,15 @@ const BulletEditorRow: React.FC<BulletEditorRowProps> = ({
             : "border-slate-200 bg-white"
         }`}
       />
+      {/\*\*|<u>|<sup>|<sub>|<span|\[[^\]]+\]\(|【待确认】/.test(value) && (
+        <div
+          data-testid="bullet-rich-preview"
+          className="rounded border border-slate-100 bg-slate-50/90 px-2 py-1 text-[10.5px] leading-snug text-slate-600 line-clamp-2"
+        >
+          <span className="mr-1 text-[9.5px] font-medium text-slate-400">预览</span>
+          {renderRichInline(value, `bpv_${indent}`)}
+        </div>
+      )}
       {proposal && (
         <div className="rounded-md border border-sky-200 bg-sky-50/60 p-2 text-[11px]">
           <div className="mb-1 flex items-center justify-between text-[10px] text-[#0f6eb4]">
