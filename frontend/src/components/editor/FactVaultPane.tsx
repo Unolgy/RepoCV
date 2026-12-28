@@ -4,13 +4,19 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FolderOpen,
   Plus,
   PlusCircle,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { withAccessTokenUrl } from "../../api/auth";
-import { useResumeStore } from "../../store/useResumeStore";
+import {
+  collectDocumentFactRefs,
+  isBlankResumeDocument,
+  useResumeStore,
+} from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { FactItem, FactType } from "../../types/fact";
@@ -40,7 +46,12 @@ export const FactVaultPane: React.FC = () => {
   const deleteFact = useVaultStore((s) => s.deleteFact);
   const batchDeleteFacts = useVaultStore((s) => s.batchDeleteFacts);
 
+  const doc = useResumeStore((s) => s.document);
+  const updateDocument = useResumeStore((s) => s.updateDocument);
   const insertEntryFromFact = useResumeStore((s) => s.insertEntryFromFact);
+  const applySampleContent = useResumeStore((s) => s.applySampleContent);
+  const vaultScope = useWorkbenchStore((s) => s.vaultScope);
+  const setVaultScope = useWorkbenchStore((s) => s.setVaultScope);
   const setActiveModal = useWorkbenchStore((s) => s.setActiveModal);
   const setLeftTab = useWorkbenchStore((s) => s.setLeftTab);
 
@@ -90,7 +101,11 @@ export const FactVaultPane: React.FC = () => {
     setBatchMode(false);
   };
 
-  const filtered = facts.filter((f) => {
+  const activeFactRefs = collectDocumentFactRefs(doc);
+  const resumeLinkedFacts = facts.filter((f) => activeFactRefs.has(f.id));
+  const scopedFacts = vaultScope === "resume" ? resumeLinkedFacts : facts;
+
+  const filtered = scopedFacts.filter((f) => {
     if (filterType !== "all" && f.fact_type !== filterType) return false;
     if (searchQuery.trim()) {
       const kw = searchQuery.toLowerCase();
@@ -103,9 +118,45 @@ export const FactVaultPane: React.FC = () => {
     return true;
   });
 
-  const handleInsertFact = (fact: FactItem) => {
+  const applySingleFact = (fact: FactItem) => {
     const c = fact.content_json || {};
-    const nid = `it_fact_${Date.now().toString(36)}`;
+    if (fact.fact_type === "profile") {
+      updateDocument((draft) => {
+        for (const field of [
+          "name",
+          "target_role",
+          "phone",
+          "email",
+          "location",
+          "status_line",
+          "gender",
+          "age",
+          "political_status",
+          "tagline",
+        ] as const) {
+          const val = String(c[field] || "").trim();
+          if (val) draft.basics[field] = val;
+        }
+        if (!draft.basics.fact_refs.includes(fact.id)) {
+          draft.basics.fact_refs.push(fact.id);
+        }
+      });
+      return;
+    }
+    if (fact.fact_type === "id_photo") {
+      if (fact.asset_id) {
+        updateDocument((draft) => {
+          draft.basics.photo_asset_id = fact.asset_id;
+          draft.style.show_photo = true;
+          if (!draft.basics.fact_refs.includes(fact.id)) {
+            draft.basics.fact_refs.push(fact.id);
+          }
+        });
+      }
+      return;
+    }
+
+    const nid = `it_fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     let targetType: ResumeModule["type"] = "custom";
     let entry: ResumeEntryItem = {
       id: nid,
@@ -162,6 +213,19 @@ export const FactVaultPane: React.FC = () => {
     else if (fact.fact_type === "certification") targetType = "certifications";
 
     insertEntryFromFact(targetType, entry, fact.id);
+  };
+
+  const handleInsertFact = (fact: FactItem) => {
+    applySingleFact(fact);
+    setLeftTab("editor");
+  };
+
+  const handleBatchInsert = () => {
+    const chosen = facts.filter((f) => selectedFactIds.includes(f.id));
+    if (!chosen.length) return;
+    chosen.forEach((f) => applySingleFact(f));
+    setSelectedFactIds([]);
+    setBatchMode(false);
     setLeftTab("editor");
   };
 
@@ -184,7 +248,41 @@ export const FactVaultPane: React.FC = () => {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="space-y-2 border-b border-slate-200 p-3">
-        {conflicts.length > 0 && (
+        {/* 资料视图范围：默认跟随当前简历内容，避免新建空白简历混入其他默认资料 */}
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium">
+          <button
+            type="button"
+            data-testid="vault-scope-resume"
+            onClick={() => {
+              setVaultScope("resume");
+              setSelectedFactIds([]);
+            }}
+            className={`rounded-md px-2 py-1 transition ${
+              vaultScope === "resume"
+                ? "bg-white text-[#0f6eb4] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            当前简历资料 ({resumeLinkedFacts.length})
+          </button>
+          <button
+            type="button"
+            data-testid="vault-scope-all"
+            onClick={() => {
+              setVaultScope("all");
+              setSelectedFactIds([]);
+            }}
+            className={`rounded-md px-2 py-1 transition ${
+              vaultScope === "all"
+                ? "bg-white text-[#0f6eb4] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            全部资料库 ({facts.length})
+          </button>
+        </div>
+
+        {vaultScope === "all" && conflicts.length > 0 && (
           <button
             type="button"
             onClick={() => setActiveModal("conflicts")}
@@ -253,15 +351,26 @@ export const FactVaultPane: React.FC = () => {
                 清空
               </button>
             </div>
-            <button
-              type="button"
-              data-testid="vault-batch-delete"
-              disabled={selectedFactIds.length === 0}
-              onClick={() => void handleBatchDelete()}
-              className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-700 disabled:opacity-40"
-            >
-              删除已选 ({selectedFactIds.length})
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="vault-batch-insert"
+                disabled={selectedFactIds.length === 0}
+                onClick={handleBatchInsert}
+                className="rounded bg-[#0f6eb4] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-40"
+              >
+                插入已选 ({selectedFactIds.length})
+              </button>
+              <button
+                type="button"
+                data-testid="vault-batch-delete"
+                disabled={selectedFactIds.length === 0}
+                onClick={() => void handleBatchDelete()}
+                className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-700 disabled:opacity-40"
+              >
+                删除 ({selectedFactIds.length})
+              </button>
+            </div>
           </div>
         )}
 
@@ -384,6 +493,11 @@ export const FactVaultPane: React.FC = () => {
                         待确认
                       </span>
                     )}
+                    {vaultScope === "all" && activeFactRefs.has(fact.id) && (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.2 text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200/70">
+                        当前简历已用
+                      </span>
+                    )}
                   </div>
                   <h4 className="mt-1 text-xs font-semibold text-slate-800">{fact.title}</h4>
                 </div>
@@ -419,14 +533,19 @@ export const FactVaultPane: React.FC = () => {
                       <Copy className="h-3 w-3" />
                     )}
                   </button>
-                  {fact.fact_type !== "id_photo" && fact.fact_type !== "profile" && (
+                  {(fact.fact_type !== "id_photo" || Boolean(fact.asset_id)) && (
                     <button
                       type="button"
+                      data-testid={`insert-fact-${fact.id}`}
                       onClick={() => handleInsertFact(fact)}
                       className="inline-flex items-center gap-0.5 rounded bg-sky-50 px-1.5 py-0.5 font-medium text-[#0f6eb4] hover:bg-sky-100"
                     >
                       <PlusCircle className="h-3 w-3" />
-                      插入简历
+                      {fact.fact_type === "profile"
+                        ? "应用基本信息"
+                        : fact.fact_type === "id_photo"
+                        ? "设为证件照"
+                        : "插入简历"}
                     </button>
                   )}
                   {confirmDeleteId === fact.id ? (
@@ -466,8 +585,51 @@ export const FactVaultPane: React.FC = () => {
             </div>
           );
         })}
-        {filtered.length === 0 && (
-          <div className="py-8 text-center text-xs text-slate-400">暂无匹配的资料</div>
+        {filtered.length === 0 && vaultScope === "resume" && resumeLinkedFacts.length === 0 ? (
+          <div
+            data-testid="vault-resume-empty"
+            className="space-y-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center"
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-slate-700">当前简历暂未关联资料</div>
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                这里只显示当前简历用到的资料，不会自动套用其他简历的默认信息。
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => setVaultScope("all")}
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0d5e9b]"
+              >
+                去全部资料库挑选（{facts.length}）
+              </button>
+              {isBlankResumeDocument(doc) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void applySampleContent().then(() => setLeftTab("editor"));
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  一键填入示例内容
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveModal("folder_ingest")}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                导入本地资料
+              </button>
+            </div>
+          </div>
+        ) : (
+          filtered.length === 0 && (
+            <div className="py-8 text-center text-xs text-slate-400">暂无匹配的资料</div>
+          )
         )}
       </div>
     </div>

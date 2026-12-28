@@ -8,6 +8,7 @@ import platform
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.parse
@@ -255,6 +256,7 @@ def _export_via_system_browser(html_content: str, out_pdf: Path) -> str:
             capture_output=True,
             text=True,
             timeout=60,
+            creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0),
         )
         if not staged_pdf.is_file() or staged_pdf.stat().st_size == 0:
             raise RuntimeError(f"系统无头浏览器导出失败 (code={proc.returncode}): {proc.stderr or proc.stdout}")
@@ -389,17 +391,31 @@ def export_html_to_pdf(
     errors: list[str] = []
     engine_used = ""
 
-    try:
-        engine_used = _export_via_playwright(html_content, out_pdf)
-    except Exception as exc:
-        errors.append(f"Playwright 不可用或启动失败: {exc}")
-
-    if not engine_used or not out_pdf.is_file() or out_pdf.stat().st_size == 0:
+    if getattr(sys, "frozen", False):
+        # 打包桌面版优先直接调用系统 Edge / Chrome，避免背负 150MB+ Playwright Chromium
         try:
             engine_used = _export_via_system_browser(html_content, out_pdf)
         except Exception as exc:
-            errors.append(f"系统无头浏览器兜底失败: {exc}")
-            raise RuntimeError("；".join(errors)) from exc
+            errors.append(f"系统无头浏览器导出失败: {exc}")
+
+        if not engine_used or not out_pdf.is_file() or out_pdf.stat().st_size == 0:
+            try:
+                engine_used = _export_via_playwright(html_content, out_pdf)
+            except Exception as exc:
+                errors.append(f"Playwright 兜底失败: {exc}")
+                raise RuntimeError("；".join(errors)) from exc
+    else:
+        try:
+            engine_used = _export_via_playwright(html_content, out_pdf)
+        except Exception as exc:
+            errors.append(f"Playwright 不可用或启动失败: {exc}")
+
+        if not engine_used or not out_pdf.is_file() or out_pdf.stat().st_size == 0:
+            try:
+                engine_used = _export_via_system_browser(html_content, out_pdf)
+            except Exception as exc:
+                errors.append(f"系统无头浏览器兜底失败: {exc}")
+                raise RuntimeError("；".join(errors)) from exc
 
     if show_page_numbers:
         _stamp_pdf_page_numbers(out_pdf)

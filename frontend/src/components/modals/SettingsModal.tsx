@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Database, Download, KeyRound, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { Database, Download, FolderOpen, KeyRound, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
 import { api } from "../../api/client";
+import { getDesktopInfo, isDesktopApp, openDataFolder, type DesktopInfo } from "../../utils/desktopBridge";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import type { MaskedSettingsResponse, ModelDetectResponse } from "../../types/settings";
@@ -35,7 +36,15 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
   const [resetConfirm, setResetConfirm] = useState(false);
   const [maintBusy, setMaintBusy] = useState(false);
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const [desktopInfo, setDesktopInfo] = useState<DesktopInfo | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    void getDesktopInfo().then((info) => {
+      if (info) setDesktopInfo(info);
+    });
+  }, []);
 
   const refreshDiagnostics = async () => {
     try {
@@ -524,6 +533,13 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 </div>
               )}
 
+              {desktopInfo && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-[11px] text-slate-700">
+                  桌面应用 v{desktopInfo.version} · 本地端口 {desktopInfo.port} · 数据目录：
+                  <span className="font-mono text-[10.5px]">{desktopInfo.data_dir}</span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -535,6 +551,19 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                   <Download className="h-3.5 w-3.5 text-[#0f6eb4]" />
                   导出全库备份 (.zip)
                 </button>
+
+                {isDesktopApp() && (
+                  <button
+                    type="button"
+                    data-testid="desktop-open-data-btn"
+                    onClick={() => void openDataFolder()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    title={desktopInfo?.data_dir || "打开本地数据目录"}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
+                    打开数据目录
+                  </button>
+                )}
 
                 <button
                   type="button"

@@ -1,0 +1,14 @@
+{
+  "name": "repocv-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "RepoCV Tauri 2 Windows 桌面客户端壳工程",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

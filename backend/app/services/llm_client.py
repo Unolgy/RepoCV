@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -405,6 +406,7 @@ def resolve_gh_cli_token() -> str:
             capture_output=True,
             text=True,
             timeout=5,
+            creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0),
         )
         return res.stdout.strip() if res.returncode == 0 else ""
     except Exception:

@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
+  Database,
   Eye,
   EyeOff,
   LayoutTemplate,
+  Loader2,
   Maximize2,
   MoveHorizontal,
   Minus,
   Plus,
+  Sparkles,
 } from "lucide-react";
 import { ResumeRenderer, type InlineEditTarget } from "../../engine/ResumeRenderer";
 import { maskResumeDocument } from "../../engine/privacyMask";
@@ -16,8 +19,10 @@ import {
   A4_HEIGHT_MM,
   A4_HEIGHT_PX,
 } from "../../engine/PageMetricsOverlay";
-import { useResumeStore } from "../../store/useResumeStore";
+import { isBlankResumeDocument, useResumeStore } from "../../store/useResumeStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
+
+const A4_WIDTH_PX = 793.7;
 
 export const CanvasStage: React.FC = () => {
   const doc = useResumeStore((s) => s.document);
@@ -39,6 +44,8 @@ export const CanvasStage: React.FC = () => {
   const resizeInlineImage = useResumeStore((s) => s.resizeInlineImage);
   const reorderBasicsMeta = useResumeStore((s) => s.reorderBasicsMeta);
   const setBasicsMetaWidth = useResumeStore((s) => s.setBasicsMetaWidth);
+  const applySampleContent = useResumeStore((s) => s.applySampleContent);
+  const openVaultPicker = useWorkbenchStore((s) => s.openVaultPicker);
   const privacyMode = useWorkbenchStore((s) => s.privacyMode);
   const privacyMaskIdentity = useWorkbenchStore((s) => s.privacyMaskIdentity);
   const togglePrivacyMode = useWorkbenchStore((s) => s.togglePrivacyMode);
@@ -47,6 +54,7 @@ export const CanvasStage: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const [autoFit, setAutoFit] = useState(true);
+  const [sampleLoading, setSampleLoading] = useState(false);
   const [breakSpacers, setBreakSpacers] = useState<Record<string, number>>({});
   const zoomRef = useRef(canvasZoom);
   zoomRef.current = canvasZoom;
@@ -59,8 +67,8 @@ export const CanvasStage: React.FC = () => {
     const fit = () => {
       const w = el.clientWidth;
       if (w < 120) return;
-      // 210mm ≈ 794px (96dpi)，留 48px 呼吸边距避免横向裁切
-      const ideal = Math.max(0.5, Math.min(1.1, (w - 48) / 794));
+      // 210mm ≈ 793.7px (96dpi)，留 56px 呼吸边距（px-6 左右 48px + 8px 余量），保证严格居中不出现横向滚动条
+      const ideal = Math.max(0.5, Math.min(1.1, (w - 56) / A4_WIDTH_PX));
       if (Math.abs(ideal - zoomRef.current) > 0.015) {
         setCanvasZoom(ideal);
       }
@@ -135,15 +143,19 @@ export const CanvasStage: React.FC = () => {
   const handleFitWidth = () => {
     setAutoFit(true);
     const stageWidth = stageRef.current?.clientWidth || 900;
-    // 210mm ≈ 793.7px (at 96dpi)
-    const ideal = (stageWidth - 48) / 794;
+    const ideal = (stageWidth - 56) / A4_WIDTH_PX;
     setCanvasZoom(Math.max(0.5, Math.min(1.1, ideal)));
   };
 
+  const scaledWidthPx = Math.round(A4_WIDTH_PX * canvasZoom);
+  const totalUnscaledHeightPx =
+    metrics.pageCount * A4_HEIGHT_PX + Math.max(0, metrics.pageCount - 1) * 44;
+  const scaledHeightPx = Math.round(totalUnscaledHeightPx * canvasZoom);
+
   return (
     <section className="relative flex min-w-0 flex-1 flex-col rc-canvas-dots">
-      {/* 紧凑画布状态与快捷压缩条 */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-slate-200/80 bg-white/85 px-3 backdrop-blur-sm">
+      {/* 紧凑画布状态与快捷压缩条（窄中栏自动换行，不出现横向滚动条） */}
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-slate-200/80 bg-white/85 px-3 py-1.5 backdrop-blur-sm">
         <div className="flex shrink-0 items-center gap-1.5 text-xs">
           <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 tabular-nums">
             {metrics.pageCount} 页<span className="hidden xl:inline">（目标 {targetPages} 页）</span>
@@ -290,6 +302,48 @@ export const CanvasStage: React.FC = () => {
         </div>
       </div>
 
+      {/* 空白简历一键填入示例引导条 */}
+      {!privacyMode && isBlankResumeDocument(doc) && (
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-200 bg-sky-50/90 px-3 py-2 text-xs text-slate-700"
+          data-testid="empty-resume-sample-banner"
+        >
+          <span>当前是一份空白简历，可一键填入示例内容照着改，或从资料库挑选自己的经历。</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="canvas-fill-sample-btn"
+              disabled={sampleLoading}
+              onClick={async () => {
+                setSampleLoading(true);
+                try {
+                  await applySampleContent();
+                } finally {
+                  setSampleLoading(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-[#0f6eb4] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0d5e9b] disabled:opacity-60"
+            >
+              {sampleLoading ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Sparkles className="h-3 w-3" />
+              )}
+              一键填入示例内容
+            </button>
+            <button
+              type="button"
+              data-testid="canvas-pick-vault-btn"
+              onClick={openVaultPicker}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Database className="h-3 w-3 text-[#0f6eb4]" />
+              从资料库挑选资料
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 隐私脱敏模式提示条 */}
       {privacyMode && (
         <div
@@ -316,18 +370,21 @@ export const CanvasStage: React.FC = () => {
         className="flex-1 overflow-auto px-6 py-6 rc-scroll"
       >
         <div
-          className="mx-auto origin-top transition-transform duration-150"
+          data-testid="canvas-scaled-wrapper"
+          className="mx-auto"
           style={{
-            width: "210mm",
-            transform: `scale(${canvasZoom})`,
-            marginBottom: `${Math.max(
-              0,
-              (metrics.pageCount * A4_HEIGHT_PX + (metrics.pageCount - 1) * 44) *
-                (canvasZoom - 1) +
-                32
-            )}px`,
+            width: `${scaledWidthPx}px`,
+            height: `${scaledHeightPx}px`,
           }}
         >
+          <div
+            data-testid="canvas-scaled-inner"
+            className="origin-top-left transition-transform duration-150"
+            style={{
+              width: "210mm",
+              transform: `scale(${canvasZoom})`,
+            }}
+          >
           {/* 实时测高（挂载在第 1 页 DOM 上，不受裁剪影响） */}
           <PageMetricsOverlay
             pageRef={pageRef}
@@ -417,6 +474,7 @@ export const CanvasStage: React.FC = () => {
                 </React.Fragment>
               );
             })}
+          </div>
           </div>
         </div>
       </div>

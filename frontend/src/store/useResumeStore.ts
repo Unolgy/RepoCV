@@ -48,6 +48,47 @@ const HEADER_TITLES_EN: Record<ModuleType, string> = {
   custom: "Additional Info",
 };
 
+export function isBlankResumeDocument(doc: ResumeDocument | null): boolean {
+  if (!doc) return false;
+  if ((doc.basics.name || "").trim() || (doc.basics.target_role || "").trim()) {
+    return false;
+  }
+  for (const mod of doc.modules) {
+    if (!mod.visible) continue;
+    if ((mod.content || "").trim()) return false;
+    for (const it of mod.items) {
+      if (it.hidden) continue;
+      if (
+        (it.title || "").trim() ||
+        (it.school || "").trim() ||
+        (it.detail || "").trim() ||
+        (it.skills_text || "").trim() ||
+        (it.summary || "").trim() ||
+        it.bullets.some((b) => (b.text || "").trim())
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function collectDocumentFactRefs(doc: ResumeDocument | null): Set<string> {
+  const refs = new Set<string>();
+  if (!doc) return refs;
+  for (const fid of doc.basics.fact_refs || []) if (fid) refs.add(fid);
+  for (const mod of doc.modules) {
+    for (const fid of mod.fact_refs || []) if (fid) refs.add(fid);
+    for (const it of mod.items) {
+      for (const fid of it.fact_refs || []) if (fid) refs.add(fid);
+      for (const b of it.bullets) {
+        for (const fid of b.fact_refs || []) if (fid) refs.add(fid);
+      }
+    }
+  }
+  return refs;
+}
+
 export function buildDefaultEntryForModule(type: ModuleType): ResumeEntryItem[] {
   const nid = `it_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
   if (type === "job_intent") {
@@ -128,7 +169,10 @@ export interface ResumeState {
     targetRole?: string;
     targetPages?: number;
     templateId?: TemplateId;
+    useSample?: boolean;
+    factIds?: string[];
   }) => Promise<ResumeVersion>;
+  applySampleContent: () => Promise<void>;
   duplicateVersion: (sourceId: string, newTitle?: string) => Promise<ResumeVersion>;
   renameVersionById: (id: string, title: string) => Promise<void>;
   forkVersion: (title: string, targetRole?: string, targetPages?: number) => Promise<void>;
@@ -275,18 +319,35 @@ export const useResumeStore = create<ResumeState>((set, get) => {
       await Promise.all([get().refreshLint(), get().loadSnapshots()]);
     },
 
-    createBlankResume: async ({ title, targetRole, targetPages = 1, templateId }) => {
+    createBlankResume: async ({
+      title,
+      targetRole,
+      targetPages = 1,
+      templateId,
+      useSample = false,
+      factIds,
+    }) => {
       await get().flushSave();
       const created = await api.createResume({
         title: title.trim() || "未命名简历",
         target_role: targetRole?.trim() || "",
         target_pages: targetPages,
         template_id: templateId,
+        use_sample: useSample,
+        fact_ids: factIds && factIds.length > 0 ? factIds : undefined,
       });
       const versions = await api.listResumes();
       set({ versions });
       await get().selectVersion(created.id);
       return created;
+    },
+
+    applySampleContent: async () => {
+      const sample = await api.getSampleDocument();
+      get().updateDocument((draft) => {
+        draft.basics = structuredClone(sample.basics);
+        draft.modules = structuredClone(sample.modules);
+      }, true);
     },
 
     duplicateVersion: async (sourceId, newTitle) => {

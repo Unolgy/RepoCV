@@ -128,6 +128,7 @@ def _read_git_meta_local(repo_dir: Path) -> tuple[str, str, str]:
     branch = "main"
     sha = ""
     remote_url = ""
+    _no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         res = subprocess.run(
             ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
@@ -135,6 +136,7 @@ def _read_git_meta_local(repo_dir: Path) -> tuple[str, str, str]:
             capture_output=True,
             text=True,
             timeout=5,
+            creationflags=_no_window,
         )
         if res.returncode == 0 and res.stdout.strip():
             branch = res.stdout.strip()
@@ -144,6 +146,7 @@ def _read_git_meta_local(repo_dir: Path) -> tuple[str, str, str]:
             capture_output=True,
             text=True,
             timeout=5,
+            creationflags=_no_window,
         )
         if res_sha.returncode == 0:
             sha = res_sha.stdout.strip()
@@ -153,6 +156,7 @@ def _read_git_meta_local(repo_dir: Path) -> tuple[str, str, str]:
             capture_output=True,
             text=True,
             timeout=5,
+            creationflags=_no_window,
         )
         if res_url.returncode == 0:
             remote_url = res_url.stdout.strip()

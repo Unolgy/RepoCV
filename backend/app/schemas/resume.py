@@ -221,6 +221,8 @@ class ResumeVersionCreate(BaseModel):
     template_id: TemplateId = "classic-blue"
     style_config_json: StyleConfig | None = None
     document_json: ResumeDocument | None = None
+    use_sample: bool = False
+    fact_ids: list[str] = Field(default_factory=list)
 
 
 class ResumeVersionUpdate(BaseModel):

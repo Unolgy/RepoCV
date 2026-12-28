@@ -478,3 +478,96 @@ def test_pilot_dialogue_exports_and_dockerfile_hardening() -> None:
     assert "HEALTHCHECK" in dockerfile
     assert "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in dockerfile
     assert "USER repocv" in dockerfile
+
+
+def test_frozen_config_uses_meipass_and_localappdata(monkeypatch, tmp_path: Path) -> None:
+    import sys
+    from app import config as cfg_mod
+
+    meipass = tmp_path / "meipass"
+    local_app = tmp_path / "local_app"
+    meipass.mkdir()
+    local_app.mkdir()
+
+    monkeypatch.delenv("REPOCV_RESOURCE_DIR", raising=False)
+    monkeypatch.delenv("REPOCV_DATA_DIR", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app))
+
+    frozen_cfg = cfg_mod.load_config()
+    assert frozen_cfg.project_root == meipass.resolve()
+    assert frozen_cfg.templates_dir == meipass.resolve() / "shared" / "templates"
+    if sys.platform == "win32":
+        assert frozen_cfg.data_dir == local_app.resolve() / "RepoCV" / "data"
+    assert frozen_cfg.data_dir.is_dir()
+
+
+def test_sample_document_and_create_modes(client: TestClient) -> None:
+    # 1. 标准示例文档接口：含完整示例内容且不含悬空 fact_refs
+    sample_resp = client.get("/api/v1/resumes/sample-document")
+    assert sample_resp.status_code == 200
+    sample = sample_resp.json()
+    assert sample["basics"]["name"] == "周屿安"
+    assert sample["basics"]["fact_refs"] == []
+    titles = [m["title"] for m in sample["modules"]]
+    assert "教育背景" in titles and "核心项目经历" in titles
+    for mod in sample["modules"]:
+        assert mod["fact_refs"] == []
+        for it in mod["items"]:
+            assert it["fact_refs"] == []
+            for b in it["bullets"]:
+                assert b["fact_refs"] == []
+
+    # 2. 纯空白新建：不包含默认他人资料，且保存样式时不覆盖已有 profile.basics
+    blank_resp = client.post(
+        "/api/v1/resumes",
+        json={"title": "纯空白测试", "template_id": "minimal-ats"},
+    )
+    assert blank_resp.status_code == 201
+    blank = blank_resp.json()
+    assert blank["document_json"]["basics"]["name"] == ""
+    assert blank["document_json"]["modules"] == []
+
+    save_blank = client.put(
+        f"/api/v1/resumes/{blank['id']}",
+        json={"document_json": blank["document_json"]},
+    )
+    assert save_blank.status_code == 200
+    facts_after = client.get("/api/v1/facts").json()
+    prof = next(f for f in facts_after if f["canonical_key"] == "profile.basics")
+    assert prof["content_json"]["name"] == "周屿安"
+
+    # 3. 预填标准示例 + 保留所选模板
+    sample_ver_resp = client.post(
+        "/api/v1/resumes",
+        json={
+            "title": "示例青绿版",
+            "template_id": "fresh-teal",
+            "use_sample": True,
+        },
+    )
+    assert sample_ver_resp.status_code == 201
+    sample_ver = sample_ver_resp.json()
+    assert sample_ver["template_id"] == "fresh-teal"
+    assert sample_ver["document_json"]["style"]["template_id"] == "fresh-teal"
+    assert sample_ver["document_json"]["basics"]["name"] == "周屿安"
+    assert len(sample_ver["document_json"]["modules"]) >= 4
+
+    # 4. 按勾选资料组装：仅包含所选的 profile / education / project
+    vault_ver_resp = client.post(
+        "/api/v1/resumes",
+        json={
+            "title": "自选资料版",
+            "template_id": "classic-blue",
+            "fact_ids": ["fact_profile_01", "fact_edu_transcript", "fact_git_pulsetrace"],
+        },
+    )
+    assert vault_ver_resp.status_code == 201
+    vault_ver = vault_ver_resp.json()
+    vdoc = vault_ver["document_json"]
+    assert vdoc["basics"]["name"] == "周屿安"
+    assert "fact_profile_01" in vdoc["basics"]["fact_refs"]
+    mod_types = [m["type"] for m in vdoc["modules"]]
+    assert mod_types == ["education", "projects"]
+    assert vdoc["modules"][1]["items"][0]["fact_refs"] == ["fact_git_pulsetrace"]

@@ -55,11 +55,14 @@ const coreApi = {
   // 简历版本
   listResumes: () => requestJson<ResumeVersionSummary[]>("/api/v1/resumes"),
   getResume: (id: string) => requestJson<ResumeVersion>(`/api/v1/resumes/${id}`),
+  getSampleDocument: () => requestJson<ResumeDocument>("/api/v1/resumes/sample-document"),
   createResume: (body: {
     title: string;
     target_role?: string;
     target_pages?: number;
     template_id?: TemplateId;
+    use_sample?: boolean;
+    fact_ids?: string[];
   }) =>
     requestJson<ResumeVersion>("/api/v1/resumes", {
       method: "POST",

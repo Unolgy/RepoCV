@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   FolderGit2,
+  FolderOpen,
   GitBranch,
   Loader2,
   Play,
@@ -11,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { isDesktopApp, pickDirectory } from "../../utils/desktopBridge";
 import { useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
@@ -342,6 +344,20 @@ export const GitIngestModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                     }
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0f6eb4]"
                   />
+                  {provider === "local" && isDesktopApp() && (
+                    <button
+                      type="button"
+                      data-testid="git-pick-dir-btn"
+                      onClick={async () => {
+                        const picked = await pickDirectory("选择本地 Git 代码目录");
+                        if (picked) setTarget(picked);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-[#0f6eb4]" />
+                      浏览目录
+                    </button>
+                  )}
                   <button
                     type="submit"
                     disabled={loading}

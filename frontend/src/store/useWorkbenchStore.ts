@@ -37,6 +37,7 @@ function saveStoredWidth(key: string, val: number): void {
 export interface WorkbenchState {
   templates: TemplateMeta[];
   leftTab: "editor" | "vault";
+  vaultScope: "resume" | "all";
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
   leftWidth: number;
@@ -70,6 +71,8 @@ export interface WorkbenchState {
 
   setTemplates: (templates: TemplateMeta[]) => void;
   setLeftTab: (tab: "editor" | "vault") => void;
+  setVaultScope: (scope: "resume" | "all") => void;
+  openVaultPicker: () => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   setLeftWidth: (w: number) => void;
@@ -86,6 +89,7 @@ export interface WorkbenchState {
 export const useWorkbenchStore = create<WorkbenchState>((set) => ({
   templates: LOCAL_TEMPLATES,
   leftTab: "editor",
+  vaultScope: "resume",
   leftPanelOpen: true,
   rightPanelOpen: true,
   leftWidth: readStoredWidth("repocv_left_width", DEFAULT_LEFT_WIDTH, 320, 560),
@@ -108,6 +112,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
 
   setTemplates: (templates) => set({ templates }),
   setLeftTab: (leftTab) => set({ leftTab, leftPanelOpen: true }),
+  setVaultScope: (vaultScope) => set({ vaultScope }),
+  openVaultPicker: () => set({ leftTab: "vault", vaultScope: "all", leftPanelOpen: true }),
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   setLeftWidth: (w) => {

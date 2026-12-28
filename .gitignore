@@ -18,6 +18,13 @@ frontend/.vite/
 frontend/coverage/
 *.tsbuildinfo
 
+# Desktop (Tauri 2 & PyInstaller)
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/resources/backend/
+backend/build/
+backend/dist/
+
 # Local data & secrets
 data/repocv.db
 data/repocv.db-shm

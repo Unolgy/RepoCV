@@ -3,13 +3,33 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 
-def _find_project_root() -> Path:
-    """从当前模块向上定位 RepoCV 工程根目录。"""
+def _find_resource_root() -> Path:
+    """定位只读资源根目录（开发态为项目根，PyInstaller 冻结态为 _MEIPASS）。"""
+    env_res = os.environ.get("REPOCV_RESOURCE_DIR", "").strip()
+    if env_res:
+        return Path(env_res).resolve()
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass).resolve()
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parents[2]
+
+
+def _default_data_dir(root: Path) -> Path:
+    """定位运行期可写数据目录；冻结桌面态默认放入用户 AppData，避免写入只读安装目录。"""
+    if getattr(sys, "frozen", False):
+        if os.name == "nt":
+            local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+            if local_app_data:
+                return Path(local_app_data).resolve() / "RepoCV" / "data"
+        return Path.home().resolve() / ".local" / "share" / "RepoCV" / "data"
+    return root / "data"
 
 
 @dataclass(frozen=True)
@@ -39,9 +59,9 @@ class AppConfig:
 
 def load_config() -> AppConfig:
     """从环境变量与工程默认目录构建配置。"""
-    root = _find_project_root()
+    root = _find_resource_root()
     data_env = os.environ.get("REPOCV_DATA_DIR", "").strip()
-    data_dir = Path(data_env).resolve() if data_env else (root / "data")
+    data_dir = Path(data_env).resolve() if data_env else _default_data_dir(root)
     if not data_dir.is_absolute():
         data_dir = (root / data_dir).resolve()
 

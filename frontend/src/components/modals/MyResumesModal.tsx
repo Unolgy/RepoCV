@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ClipboardPaste,
@@ -17,6 +17,7 @@ import {
 import { api } from "../../api/client";
 import { getTemplateMeta } from "../../engine/templateLoader";
 import { useResumeStore } from "../../store/useResumeStore";
+import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { ResumeImportPayload, TemplateId } from "../../types/resume";
 
@@ -61,6 +62,7 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const importFromJson = useResumeStore((s) => s.importFromJson);
   const flushSave = useResumeStore((s) => s.flushSave);
   const templates = useWorkbenchStore((s) => s.templates);
+  const facts = useVaultStore((s) => s.facts);
 
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
@@ -74,6 +76,8 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const [createTpl, setCreateTpl] = useState<TemplateId>(
     (activeVersion?.template_id as TemplateId) || "classic-blue"
   );
+  const [createMode, setCreateMode] = useState<"blank" | "sample" | "vault">("blank");
+  const [pickedFactIds, setPickedFactIds] = useState<string[]>([]);
 
   const [showPaste, setShowPaste] = useState(false);
   const [pasteTitle, setPasteTitle] = useState("");
@@ -83,11 +87,29 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const [editingTitle, setEditingTitle] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const tid of timersRef.current) {
+        window.clearTimeout(tid);
+      }
+      timersRef.current = [];
+    };
+  }, []);
+
+  const scheduleTimer = (fn: () => void, ms: number) => {
+    const tid = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((id) => id !== tid);
+      fn();
+    }, ms);
+    timersRef.current.push(tid);
+  };
 
   const flashNotice = (msg: string) => {
     setErrorMsg("");
     setNotice(msg);
-    setTimeout(() => setNotice((cur) => (cur === msg ? "" : cur)), 2400);
+    scheduleTimer(() => setNotice((cur) => (cur === msg ? "" : cur)), 2400);
   };
 
   const filtered = useMemo(() => {
@@ -122,10 +144,14 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
         targetRole: createRole.trim(),
         targetPages: createPages,
         templateId: createTpl,
+        useSample: createMode === "sample",
+        factIds: createMode === "vault" ? pickedFactIds : undefined,
       });
       setShowCreate(false);
       setCreateTitle("");
       setCreateRole("");
+      setCreateMode("blank");
+      setPickedFactIds([]);
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "创建简历失败");
@@ -229,7 +255,7 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
       await copyTextToClipboard(md);
       setCopiedKey(`md:${id}`);
       flashNotice("简历全文（Markdown）已复制，可直接粘贴使用");
-      setTimeout(() => setCopiedKey((cur) => (cur === `md:${id}` ? "" : cur)), 1800);
+      scheduleTimer(() => setCopiedKey((cur) => (cur === `md:${id}` ? "" : cur)), 1800);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "复制全文失败");
     } finally {
@@ -355,7 +381,7 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               className="inline-flex items-center gap-1 rounded-lg bg-[#0f6eb4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0b5a94]"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              新建空白
+              新建简历
             </button>
           </div>
 
@@ -373,46 +399,151 @@ export const MyResumesModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           {showCreate && (
             <form
               onSubmit={handleCreateSubmit}
-              className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12"
+              className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3"
             >
-              <input
-                value={createTitle}
-                onChange={(e) => setCreateTitle(e.target.value)}
-                placeholder="简历名称（如：某厂后端一页版）"
-                className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] sm:col-span-4"
-              />
-              <input
-                value={createRole}
-                onChange={(e) => setCreateRole(e.target.value)}
-                placeholder="目标岗位（可选）"
-                className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] sm:col-span-3"
-              />
-              <select
-                value={createTpl}
-                onChange={(e) => setCreateTpl(e.target.value as TemplateId)}
-                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-2"
-              >
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={createPages}
-                onChange={(e) => setCreatePages(Number(e.target.value))}
-                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-1"
-              >
-                <option value={1}>1 页</option>
-                <option value={2}>2 页</option>
-              </select>
-              <button
-                type="submit"
-                disabled={busyKey === "create"}
-                className="inline-flex items-center justify-center rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:col-span-2"
-              >
-                {busyKey === "create" ? "创建中..." : "创建并打开"}
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                <input
+                  value={createTitle}
+                  onChange={(e) => setCreateTitle(e.target.value)}
+                  placeholder="简历名称（如：某厂后端一页版）"
+                  className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] sm:col-span-4"
+                />
+                <input
+                  value={createRole}
+                  onChange={(e) => setCreateRole(e.target.value)}
+                  placeholder="目标岗位（可选）"
+                  className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:border-[#0f6eb4] sm:col-span-3"
+                />
+                <select
+                  value={createTpl}
+                  onChange={(e) => setCreateTpl(e.target.value as TemplateId)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-2"
+                >
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={createPages}
+                  onChange={(e) => setCreatePages(Number(e.target.value))}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-1"
+                >
+                  <option value={1}>1 页</option>
+                  <option value={2}>2 页</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={busyKey === "create"}
+                  className="inline-flex items-center justify-center rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:col-span-2"
+                >
+                  {busyKey === "create" ? "创建中..." : "创建并打开"}
+                </button>
+              </div>
+
+              {/* 初始内容来源（3 选 1） */}
+              <div className="space-y-2 border-t border-slate-100 pt-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-600">初始内容：</span>
+                  <button
+                    type="button"
+                    data-testid="create-mode-blank"
+                    onClick={() => setCreateMode("blank")}
+                    className={`rounded-md border px-2.5 py-1 transition ${
+                      createMode === "blank"
+                        ? "border-[#0f6eb4] bg-sky-50 font-medium text-[#0f6eb4]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    纯空白简历
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="create-mode-sample"
+                    onClick={() => setCreateMode("sample")}
+                    className={`rounded-md border px-2.5 py-1 transition ${
+                      createMode === "sample"
+                        ? "border-[#0f6eb4] bg-sky-50 font-medium text-[#0f6eb4]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    填入标准示例
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="create-mode-vault"
+                    onClick={() => setCreateMode("vault")}
+                    className={`rounded-md border px-2.5 py-1 transition ${
+                      createMode === "vault"
+                        ? "border-[#0f6eb4] bg-sky-50 font-medium text-[#0f6eb4]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    从资料库挑选（{facts.length}）
+                  </button>
+                </div>
+
+                {createMode === "sample" && (
+                  <p className="text-[11px] text-slate-500">
+                    将预填「周屿安 · 后端与 AI 应用」完整一页示例内容，并保留所选模板风格，方便直接替换文字。
+                  </p>
+                )}
+
+                {createMode === "vault" && (
+                  <div
+                    data-testid="create-vault-picker"
+                    className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
+                  >
+                    <div className="flex items-center justify-between text-[10.5px] text-slate-500">
+                      <span>仅将勾选的资料组装到新简历（已选 {pickedFactIds.length} 条）</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPickedFactIds(facts.map((f) => f.id))}
+                          className="text-[#0f6eb4] hover:underline"
+                        >
+                          全选
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPickedFactIds([])}
+                          className="text-slate-500 hover:text-slate-800"
+                        >
+                          清空
+                        </button>
+                      </div>
+                    </div>
+                    {facts.length === 0 ? (
+                      <div className="py-2 text-center text-slate-400">资料库暂无条目</div>
+                    ) : (
+                      <div className="max-h-36 space-y-1 overflow-y-auto pr-1 rc-scroll">
+                        {facts.map((f) => (
+                          <label
+                            key={f.id}
+                            className="flex cursor-pointer items-center gap-2 rounded bg-white px-2 py-1 text-[11px] text-slate-700 ring-1 ring-slate-200/70 hover:bg-sky-50/50"
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid={`create-pick-fact-${f.id}`}
+                              checked={pickedFactIds.includes(f.id)}
+                              onChange={() =>
+                                setPickedFactIds((prev) =>
+                                  prev.includes(f.id)
+                                    ? prev.filter((id) => id !== f.id)
+                                    : [...prev, f.id]
+                                )
+                              }
+                              className="h-3.5 w-3.5 rounded border-slate-300 accent-[#0f6eb4]"
+                            />
+                            <span className="truncate font-medium">{f.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </form>
           )}
 

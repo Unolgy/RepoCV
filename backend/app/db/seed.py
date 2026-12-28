@@ -522,6 +522,19 @@ def _build_master_document() -> ResumeDocument:
     return doc
 
 
+def build_sample_resume_document() -> ResumeDocument:
+    """生成标准示例简历文档（清空 fact_refs，避免删除演示资料库后产生悬空引用）。"""
+    doc = _build_one_page_document().model_copy(deep=True)
+    doc.basics.fact_refs = []
+    for mod in doc.modules:
+        mod.fact_refs = []
+        for item in mod.items:
+            item.fact_refs = []
+            for bullet in item.bullets:
+                bullet.fact_refs = []
+    return doc
+
+
 def seed_if_empty(db: Session) -> None:
     """当数据库为空时幂等写入演示事实库、冲突样例与两份简历版本。"""
     if db.query(FactItem).count() > 0 or db.query(ResumeVersion).count() > 0:

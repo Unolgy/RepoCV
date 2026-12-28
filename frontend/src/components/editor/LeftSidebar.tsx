@@ -27,10 +27,12 @@ import {
   FileText,
   GripVertical,
   LayoutGrid,
+  Loader2,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-react";
-import { useResumeStore } from "../../store/useResumeStore";
+import { isBlankResumeDocument, useResumeStore } from "../../store/useResumeStore";
 import { useVaultStore } from "../../store/useVaultStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import type { FactItem } from "../../types/fact";
@@ -121,6 +123,7 @@ const ResumeEditorPane: React.FC = () => {
   const resetBasicsMetaOrder = useResumeStore((s) => s.resetBasicsMetaOrder);
   const setBasicsMetaWidth = useResumeStore((s) => s.setBasicsMetaWidth);
   const resetBasicsMetaWidths = useResumeStore((s) => s.resetBasicsMetaWidths);
+  const applySampleContent = useResumeStore((s) => s.applySampleContent);
 
   const selectedModuleId = useWorkbenchStore((s) => s.selectedModuleId);
   const selectedEntryId = useWorkbenchStore((s) => s.selectedEntryId);
@@ -135,6 +138,9 @@ const ResumeEditorPane: React.FC = () => {
   const [modulePanelOpen, setModulePanelOpen] = useState(false);
   const [activeField, setActiveField] = useState<ActiveTextFieldTarget | null>(null);
   const [selectionTick, setSelectionTick] = useState(0);
+  const [sampleConfirmOpen, setSampleConfirmOpen] = useState(false);
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleTip, setSampleTip] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -188,12 +194,12 @@ const ResumeEditorPane: React.FC = () => {
       />
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5 rc-scroll">
-        {/* 模块管理与写作教程快捷栏 */}
+        {/* 模块管理、写作教程与示例填充快捷栏 */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setModulePanelOpen((v) => !v)}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ${
               modulePanelOpen
                 ? "border-[#0f6eb4] bg-sky-50 text-[#0f6eb4]"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -205,12 +211,81 @@ const ResumeEditorPane: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveModal("md_guide")}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100/60"
+            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50/70 px-2 py-1.5 text-xs font-medium text-[#0f6eb4] hover:bg-sky-100/60"
           >
             <BookOpen className="h-3.5 w-3.5" />
-            语法与模板教程
+            语法教程
+          </button>
+          <button
+            type="button"
+            data-testid="left-fill-sample-btn"
+            disabled={sampleBusy}
+            onClick={async () => {
+              if (isBlankResumeDocument(doc)) {
+                setSampleBusy(true);
+                try {
+                  await applySampleContent();
+                  setSampleTip("已填入示例内容，可按 Ctrl+Z 撤销");
+                  setTimeout(() => setSampleTip(""), 2600);
+                } finally {
+                  setSampleBusy(false);
+                }
+              } else {
+                setSampleConfirmOpen((v) => !v);
+              }
+            }}
+            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0f6eb4]/50 hover:bg-sky-50 hover:text-[#0f6eb4] disabled:opacity-50"
+            title="填入标准示例简历内容（保留当前模板与样式，支持 Ctrl+Z 撤销）"
+          >
+            {sampleBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 text-[#0f6eb4]" />
+            )}
+            填入示例
           </button>
         </div>
+
+        {sampleConfirmOpen && (
+          <div
+            data-testid="left-fill-sample-confirm"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900"
+          >
+            <span>将用示例文字替换当前内容（保留模板样式，支持 Ctrl+Z 撤销）。</span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  setSampleBusy(true);
+                  setSampleConfirmOpen(false);
+                  try {
+                    await applySampleContent();
+                    setSampleTip("已填入示例内容，可按 Ctrl+Z 撤销");
+                    setTimeout(() => setSampleTip(""), 2600);
+                  } finally {
+                    setSampleBusy(false);
+                  }
+                }}
+                className="rounded bg-[#0f6eb4] px-2 py-0.5 font-medium text-white hover:bg-[#0d5e9b]"
+              >
+                确认填入
+              </button>
+              <button
+                type="button"
+                onClick={() => setSampleConfirmOpen(false)}
+                className="rounded border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-50"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sampleTip && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-800">
+            {sampleTip}
+          </div>
+        )}
 
         {modulePanelOpen && (
           <ModuleManagerPanel

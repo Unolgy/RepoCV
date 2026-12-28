@@ -12,12 +12,16 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.models import FactItem, ResumeSnapshot, ResumeVersion
+from app.db.seed import build_sample_resume_document
 from app.db.session import get_db
 from app.schemas.resume import (
+    BulletItem,
     LintReport,
     ResumeDocument,
+    ResumeEntryItem,
     ResumeForkRequest,
     ResumeImportPayload,
+    ResumeModule,
     ResumeSnapshotCreate,
     ResumeSnapshotRead,
     ResumeVersionCreate,
@@ -74,12 +78,161 @@ def list_resumes(db: Session = Depends(get_db)) -> list[ResumeVersionSummary]:
     return [ResumeVersionSummary.model_validate(r) for r in rows]
 
 
+_FACT_TYPE_MODULE_MAP: dict[str, tuple[str, str]] = {
+    "education": ("education", "教育背景"),
+    "skill": ("skills", "专业技能"),
+    "experience": ("experience", "实习经历"),
+    "project": ("projects", "核心项目经历"),
+    "award": ("awards", "竞赛荣誉"),
+    "certification": ("certifications", "证书资质"),
+    "metric": ("custom", "量化亮点"),
+}
+
+
+def _build_document_from_facts(
+    db: Session,
+    fact_ids: list[str],
+    style: StyleConfig,
+    target_role: str = "",
+) -> ResumeDocument:
+    """按用户勾选的事实库卡片组装新简历，绝不隐式塞入未勾选的默认资料。"""
+    doc = ResumeDocument(style=style)
+    ordered_unique = list(dict.fromkeys(fid for fid in fact_ids if fid))
+    if not ordered_unique:
+        if target_role.strip():
+            doc.basics.target_role = target_role.strip()
+        return doc
+
+    rows = db.query(FactItem).filter(FactItem.id.in_(ordered_unique)).all()
+    by_id = {r.id: r for r in rows}
+    modules_by_type: dict[str, ResumeModule] = {}
+
+    def _ensure_module(mod_type: str, title: str) -> ResumeModule:
+        mod = modules_by_type.get(mod_type)
+        if mod is None:
+            mod = ResumeModule(
+                id=f"mod_{mod_type}_{uuid.uuid4().hex[:6]}",
+                type=mod_type,  # type: ignore[arg-type]
+                title=title,
+                visible=True,
+                order=len(doc.modules),
+                items=[],
+            )
+            modules_by_type[mod_type] = mod
+            doc.modules.append(mod)
+        return mod
+
+    for fid in ordered_unique:
+        fact = by_id.get(fid)
+        if fact is None:
+            continue
+        c = fact.content_json or {}
+        if fact.fact_type == "profile":
+            for field in (
+                "name",
+                "target_role",
+                "phone",
+                "email",
+                "location",
+                "status_line",
+                "gender",
+                "age",
+                "political_status",
+                "tagline",
+            ):
+                val = str(c.get(field) or "").strip()
+                if val:
+                    setattr(doc.basics, field, val)
+            if fact.id not in doc.basics.fact_refs:
+                doc.basics.fact_refs.append(fact.id)
+            continue
+        if fact.fact_type == "id_photo":
+            if fact.asset_id:
+                doc.basics.photo_asset_id = fact.asset_id
+                doc.style.show_photo = True
+            if fact.id not in doc.basics.fact_refs:
+                doc.basics.fact_refs.append(fact.id)
+            continue
+
+        mod_type, mod_title = _FACT_TYPE_MODULE_MAP.get(fact.fact_type, ("custom", "补充说明"))
+        mod = _ensure_module(mod_type, mod_title)
+        eid = f"it_{uuid.uuid4().hex[:8]}"
+        entry = ResumeEntryItem(
+            id=eid,
+            title=str(c.get("name") or c.get("company") or fact.title),
+            role=str(c.get("role") or ""),
+            date_range=str(c.get("date_range") or ""),
+            school=str(c.get("school") or ""),
+            major=str(c.get("major") or ""),
+            degree=str(c.get("degree") or ""),
+            detail=str(c.get("detail") or fact.source_excerpt or ""),
+            category=str(c.get("category") or ""),
+            skills_text=str(c.get("skills_text") or fact.source_excerpt or ""),
+            link_display=str(c.get("link_display") or ""),
+            link_url=str(c.get("link_url") or ""),
+            summary=str(c.get("summary") or ""),
+            fact_refs=[fact.id],
+        )
+        if fact.fact_type == "experience":
+            if fact.source_excerpt:
+                entry.bullets.append(
+                    BulletItem(
+                        id=f"b_{eid}_0",
+                        text=fact.source_excerpt,
+                        fact_refs=[fact.id],
+                        has_unconfirmed=fact.has_unconfirmed_metrics,
+                    )
+                )
+        elif fact.fact_type == "project":
+            raw_bullets = c.get("star_bullets")
+            if isinstance(raw_bullets, list) and raw_bullets:
+                for idx, txt in enumerate(raw_bullets):
+                    s = str(txt)
+                    entry.bullets.append(
+                        BulletItem(
+                            id=f"b_{eid}_{idx}",
+                            text=s,
+                            fact_refs=[fact.id],
+                            has_unconfirmed=("【待确认】" in s),
+                        )
+                    )
+            elif fact.source_excerpt:
+                entry.bullets.append(
+                    BulletItem(
+                        id=f"b_{eid}_0",
+                        text=fact.source_excerpt,
+                        fact_refs=[fact.id],
+                        has_unconfirmed=fact.has_unconfirmed_metrics,
+                    )
+                )
+        mod.items.append(entry)
+
+    if target_role.strip():
+        doc.basics.target_role = target_role.strip()
+    return doc
+
+
+@router.get("/sample-document", response_model=ResumeDocument)
+def get_sample_document() -> ResumeDocument:
+    """返回标准示例简历文档（无悬空 fact_refs，供空白简历一键填入）。"""
+    return build_sample_resume_document()
+
+
 @router.post("", response_model=ResumeVersionRead, status_code=201)
 def create_resume(payload: ResumeVersionCreate, db: Session = Depends(get_db)) -> ResumeVersionRead:
-    """新建一份简历版本。"""
+    """新建一份简历版本（支持纯空白、预填标准示例或按勾选资料库组装）。"""
     meta = get_template_meta(payload.template_id)
     style = payload.style_config_json or meta.default_style.model_copy(deep=True)
-    doc = payload.document_json or ResumeDocument(style=style)
+    if payload.document_json is not None:
+        doc = payload.document_json
+    elif payload.fact_ids:
+        doc = _build_document_from_facts(db, payload.fact_ids, style, payload.target_role)
+    elif payload.use_sample:
+        doc = build_sample_resume_document()
+        if payload.target_role.strip():
+            doc.basics.target_role = payload.target_role.strip()
+    else:
+        doc = ResumeDocument(style=style)
     doc.style = style
     doc, report = enrich_document_diagnostics(doc)
 
@@ -146,10 +299,14 @@ def update_resume(
     row.unconfirmed_count = report.unconfirmed_count
     row.anti_slop_score = report.score
 
-    # 将顶部个人信息同步回个人资料库（profile.basics），保持两侧数据一致
+    # 仅当当前简历包含非空个人信息时同步回 profile.basics，避免空白简历保存样式时清空已有资料卡
     b = doc.basics
+    has_basics_content = any(
+        (x or "").strip()
+        for x in (b.name, b.target_role, b.phone, b.email, b.location, b.gender, b.age, b.political_status)
+    )
     profile_fact = db.query(FactItem).filter(FactItem.canonical_key == "profile.basics").first()
-    if profile_fact:
+    if profile_fact and has_basics_content:
         parts = [p for p in (b.name, b.gender, b.age, b.political_status, b.location, b.target_role, b.phone, b.email) if p]
         profile_fact.title = f"个人基本信息 · {b.name}" if b.name else "个人基本信息"
         profile_fact.content_json = {
@@ -313,10 +470,14 @@ def restore_snapshot(
     row.unconfirmed_count = report.unconfirmed_count
     row.anti_slop_score = report.score
 
-    # 将顶部个人信息同步回个人资料库（profile.basics），保持两侧数据一致
+    # 仅当当前简历包含非空个人信息时同步回 profile.basics，避免空白简历保存样式时清空已有资料卡
     b = doc.basics
+    has_basics_content = any(
+        (x or "").strip()
+        for x in (b.name, b.target_role, b.phone, b.email, b.location, b.gender, b.age, b.political_status)
+    )
     profile_fact = db.query(FactItem).filter(FactItem.canonical_key == "profile.basics").first()
-    if profile_fact:
+    if profile_fact and has_basics_content:
         parts = [p for p in (b.name, b.gender, b.age, b.political_status, b.location, b.target_role, b.phone, b.email) if p]
         profile_fact.title = f"个人基本信息 · {b.name}" if b.name else "个人基本信息"
         profile_fact.content_json = {

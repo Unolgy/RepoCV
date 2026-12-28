@@ -8,7 +8,42 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any, TypedDict
 
-from langgraph.graph import END, StateGraph
+try:
+    from langgraph.graph import END, StateGraph
+except ImportError:  # pragma: no cover - 精简打包或未安装 langgraph 时自动降级为等价线性管线
+    END = "__end__"
+
+    class _CompiledLinearGraph:
+        def __init__(self, entry: str, nodes: dict[str, Callable], edges: dict[str, str]) -> None:
+            self._entry = entry
+            self._nodes = nodes
+            self._edges = edges
+
+        def invoke(self, state: dict[str, Any]) -> dict[str, Any]:
+            cur = self._entry
+            current_state = state
+            while cur and cur != END:
+                current_state = self._nodes[cur](current_state)
+                cur = self._edges.get(cur, END)
+            return current_state
+
+    class StateGraph:  # type: ignore[no-redef]
+        def __init__(self, _state_type: Any) -> None:
+            self._entry = ""
+            self._nodes: dict[str, Callable] = {}
+            self._edges: dict[str, str] = {}
+
+        def add_node(self, name: str, fn: Callable) -> None:
+            self._nodes[name] = fn
+
+        def set_entry_point(self, name: str) -> None:
+            self._entry = name
+
+        def add_edge(self, src: str, dst: str) -> None:
+            self._edges[src] = dst
+
+        def compile(self) -> _CompiledLinearGraph:
+            return _CompiledLinearGraph(self._entry, self._nodes, self._edges)
 
 from app.db.models import FactItem, GitRepository
 from app.db.session import SessionLocal
